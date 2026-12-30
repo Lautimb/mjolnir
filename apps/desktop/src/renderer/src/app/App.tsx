@@ -2,10 +2,14 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react
 import { AGENT_SETTINGS_ENV, envReference, promptArgument, sameHost, supportsPrompt, type Repo, type TerminalProfile, type Worktree } from '@mjolnir/core/browser'
 import { readTheme, type NotifyKind, type PluginContext, type WorkspaceSession } from '@mjolnir/plugin-sdk'
 import { appErrorCode } from '../../../shared/errors'
+import type { InboxItem } from '../../../shared/inbox'
 import type { Settings } from '../../../shared/settings'
 import { useChangedFiles } from '../diff/useChangedFiles'
 import { describeError, useI18n } from '../i18n/I18nProvider'
+import { InboxView } from '../inbox/InboxView'
+import { unreadCount, useInbox } from '../inbox/useInbox'
 import { pluginText, pluginUrl, pluginViews, touch, type PluginViewKey } from '../plugins/model'
+import type { RequestedPull } from '../pulls/PullsView'
 import { PluginBackgrounds } from '../plugins/PluginBackgrounds'
 import { PluginFrame } from '../plugins/PluginFrame'
 import { PluginsView } from '../plugins/PluginsView'
@@ -13,7 +17,7 @@ import { usePlugins } from '../plugins/usePlugins'
 import { AddRepoDialog } from '../sessions/AddRepoDialog'
 import { repoKeyPrefix, SCRATCH_KEY, sessionKey } from '../sessions/model'
 import { LaunchDialog } from '../sessions/LaunchDialog'
-import { type AgentPrompt, type LaunchStart } from '../sessions/launch'
+import { sameRemote, type AgentPrompt, type LaunchStart } from '../sessions/launch'
 import { Sidebar } from '../sessions/Sidebar'
 import { useLaunch } from '../sessions/useLaunch'
 import { useSessions } from '../sessions/useSessions'
@@ -58,6 +62,7 @@ export function App({ settings, onSettingsChange: updateSettings }: Props) {
   const updates = useUpdates()
   const [mountedViews, setMountedViews] = useState<PluginViewKey[]>([])
   const launch = useLaunch()
+  const [requestedPull, setRequestedPull] = useState<RequestedPull | null>(null)
 
   const { restore: restoreTabs, close: closeTabs, wake: wakeTab } = terminals
   useEffect(() => {
@@ -88,6 +93,7 @@ export function App({ settings, onSettingsChange: updateSettings }: Props) {
     [views, locale, settings.hiddenPluginViews],
   )
   const pluginContext = useMemo<Omit<PluginContext, 'session'>>(() => ({ locale, theme: readTheme(getComputedStyle(document.documentElement)) }), [locale])
+  const clearRequestedPull = useCallback(() => setRequestedPull(null), [])
   const notifyFromPlugin = useCallback((message: string, kind: NotifyKind) => setNotice(message, kind === 'error' ? 'danger' : 'info'), [setNotice])
 
   useEffect(() => {
@@ -131,6 +137,24 @@ export function App({ settings, onSettingsChange: updateSettings }: Props) {
       setView('sessions')
     },
   )
+
+  const openInboxItem = async (item: InboxItem) => {
+    window.mjolnir.inbox.markRead(item.id)
+    const candidates = await Promise.all(
+      repos.map(async (repo) => {
+        const context = await window.mjolnir.pulls.context(repo.id).catch(() => null)
+        return context?.remote && sameRemote(context.remote, item.repo) ? repo : null
+      }),
+    )
+    const repo = candidates.find((candidate) => candidate?.id === sessionRepo?.id && candidate) ?? candidates.find((candidate) => candidate !== null)
+    const main = repo && worktrees[repo.id]?.find((worktree) => worktree.main)
+    if (!repo || !main) return void window.open(item.url)
+    if (repo.id !== sessionRepo?.id) setActiveKey(sessionKey(repo, main))
+    setRequestedPull({ repoId: repo.id, number: item.number })
+    setView('pulls')
+  }
+
+  const inbox = useInbox({ notify: settings.notifyInbox, onOpen: (item) => void openInboxItem(item), onOpenInbox: () => setView('inbox') })
 
   const openShell = (profile: TerminalProfile) =>
     terminals.open(session.key, { profile, label: profile.label, kind: 'shell', cwd: session.cwd })
@@ -228,7 +252,7 @@ export function App({ settings, onSettingsChange: updateSettings }: Props) {
       className={cx('grid h-full grid-rows-[var(--spacing-titlebar)_minmax(0,1fr)_var(--spacing-statusbar)]', LAYOUTS[settings.panelPosition])}
     >
       <TitleBar context={session.repo ? `${session.repo.name} · ${session.title}` : session.title} updates={updates} />
-      <Rail view={view} changes={changes} pluginViews={railViews} pendingUpdate={pendingUpdate(updates)} onChange={changeView} />
+      <Rail view={view} changes={changes} unread={unreadCount(inbox)} pluginViews={railViews} pendingUpdate={pendingUpdate(updates)} onChange={changeView} />
       {view === 'settings' && <SettingsView settings={settings} updates={updates} onChange={updateSettings} />}
       {view === 'plugins' && (
         <PluginsView
@@ -294,9 +318,18 @@ export function App({ settings, onSettingsChange: updateSettings }: Props) {
           />
         </Suspense>
       )}
+      {view === 'inbox' && (
+        <InboxView
+          state={inbox}
+          notify={settings.notifyInbox}
+          onNotifyChange={(notifyInbox) => updateSettings({ notifyInbox })}
+          onOpen={(item) => void openInboxItem(item)}
+          onOpenSettings={() => setView('settings')}
+        />
+      )}
       {view === 'pulls' && (
         <Suspense fallback={<section className={MAIN_COLUMN} />}>
-          <PullsView session={session} sideBySide={settings.diffSideBySide} tree={settings.diffTree} onTreeChange={(diffTree) => updateSettings({ diffTree })} onOpenSettings={() => setView('settings')} onReview={(repoId, number) => void launch.ask({ kind: 'review', repoId, number })} />
+          <PullsView session={session} requested={requestedPull} onRequestedShown={clearRequestedPull} sideBySide={settings.diffSideBySide} tree={settings.diffTree} onTreeChange={(diffTree) => updateSettings({ diffTree })} onOpenSettings={() => setView('settings')} onReview={(repoId, number) => void launch.ask({ kind: 'review', repoId, number })} />
         </Suspense>
       )}
       {views

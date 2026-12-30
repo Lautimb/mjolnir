@@ -190,6 +190,38 @@ describe('createGitHubClient', () => {
     await expect(client.deleteComment(repo, 7, '../x', null)).rejects.toThrow(RangeError)
   })
 
+  it('reports review requests, what others did on own pulls, and new pulls of followed repos', async () => {
+    const ana = { login: 'ana', avatarUrl: 'a', __typename: 'User' }
+    const note = (id: string, author: object | null) => ({ id, author, bodyText: 'hi', createdAt: 't' })
+    const own = {
+      number: 9,
+      title: 'Mine',
+      url: 'https://github.com/acme/web/pull/9',
+      repository: { name: 'web', owner: { login: 'acme' } },
+      latestReviews: { nodes: [{ id: 'r1', state: 'APPROVED', submittedAt: 't', bodyText: '', author: ana }, { id: 'r2', state: 'COMMENTED', submittedAt: 't', bodyText: '', author: ana }] },
+      comments: { nodes: [note('c1', ana), note('c2', { ...ana, login: 'me' }), note('c3', { ...ana, __typename: 'Bot' }), note('c4', null)] },
+      reviewThreads: { nodes: [{ comments: { nodes: [note('c5', ana)] } }] },
+    }
+    const requested = { number: 4, title: 'Fix', user: { login: 'ana' }, html_url: 'https://github.com/acme/api/pull/4', created_at: 't', repository_url: 'https://api.github.com/repos/acme/api' }
+    const routes = {
+      '/search/issues': { incomplete_results: false, total_count: 1, items: [requested] },
+      '/graphql': { data: { viewer: { login: 'me', pullRequests: { nodes: [own] } } } },
+      '/repos/acme/api/pulls': [pull({ number: 4, html_url: requested.html_url }), pull({ number: 5, html_url: 'u5' }), pull({ number: 6, html_url: 'u6', user: { login: 'me' } })],
+    }
+    const follow = [{ host: 'github.com', owner: 'acme', name: 'api' }]
+    const found = await createGitHubClient({ token: 't', fetch: fakeFetch(routes).fetch }).activity({ follow })
+    expect(found.complete).toBe(true)
+    expect(found.items.map((item) => [item.repo.name, item.number, item.kind, item.id])).toEqual([
+      ['api', 4, 'review_requested', 'review'],
+      ['web', 9, 'approved', 'review:r1'],
+      ['web', 9, 'comment', 'comment:c1'],
+      ['web', 9, 'comment', 'comment:c5'],
+      ['api', 5, 'opened', 'opened'],
+    ])
+    const missing = await createGitHubClient({ token: 't', fetch: fakeFetch(routes).fetch }).activity({ follow: [{ ...follow[0]!, name: 'gone' }] })
+    expect(missing.complete).toBe(false)
+  })
+
   it('sends only the known fields when creating a pull request', async () => {
     const { fetch, calls } = fakeFetch({ '/repos/Lautimb/mjolnir/pulls': pull() })
     const input = { head: 'feat/x', base: 'main', title: 'T', body: 'B', draft: false, maintainer_can_modify: false }

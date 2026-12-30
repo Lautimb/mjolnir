@@ -1,5 +1,7 @@
 import {
   HostError,
+  type AccountActivity,
+  type ActivityQuery,
   type CreatePullRequestInput,
   type DiffSide,
   type LineCommentInput,
@@ -17,22 +19,30 @@ import {
   type PullRequestState,
   type PullRequestSummary,
   type PullRequestThread,
+  type PullActivity,
   type RemoteRepo,
+  type RepoRef,
   type ReviewDecision,
   type ThreadStatus,
 } from '@mjolnir/plugin-sdk'
 import { API_VERSION, createCall, segment, type Request } from './api'
 
 const PROFILE_URL = 'https://app.vssps.visualstudio.com/_apis/profile/profiles/me'
+const ORGS_URL = 'https://app.vssps.visualstudio.com/_apis/accounts'
 const PAGE_SIZE = 100
+const ORG_PAGE_SIZE = 1000
+const PARALLEL_THREADS = 5
+const MAX_EXCERPT = 200
 
 interface IdentityRef {
   id?: string
+  descriptor?: string
   displayName?: string
   uniqueName?: string
 }
 
 interface Reviewer extends IdentityRef {
+  isContainer?: boolean
   vote: number
   isRequired?: boolean
 }
@@ -51,6 +61,16 @@ export interface GitPullRequest {
   lastMergeSourceCommit?: { commitId: string }
   mergeStatus?: 'notSet' | 'queued' | 'conflicts' | 'succeeded' | 'rejectedByPolicy' | 'failure'
   reviewers?: Reviewer[]
+}
+
+interface OrgRepository {
+  name: string
+  project: { name: string }
+  isDisabled?: boolean
+}
+
+interface OrgPullRequest extends GitPullRequest {
+  repository: OrgRepository
 }
 
 interface Comment {
@@ -161,6 +181,60 @@ function positiveId(value: string | undefined, kind: string): number {
   return id
 }
 
+const orgRepo = (org: string, { name, project }: OrgRepository): AzureRepo => ({ org, project: project.name, name })
+
+const repoRef = (repo: AzureRepo): RepoRef => ({ host: 'dev.azure.com', owner: `${repo.org}/${repo.project}`, name: repo.name })
+
+const refKey = ({ owner, name }: RepoRef) => `${owner}/${name}`.toLowerCase()
+
+export interface Viewer {
+  id: string
+  teams: ReadonlySet<string>
+}
+
+export function pullActivity(org: string, pull: OrgPullRequest, viewer: Viewer, followed: ReadonlySet<string>): PullActivity[] {
+  const azure = orgRepo(org, pull.repository)
+  const base = { repo: repoRef(azure), number: pull.pullRequestId, title: pull.title, url: `${repoUrl(azure)}/pullrequest/${pull.pullRequestId}` }
+  const reviewers = pull.reviewers ?? []
+
+  if (pull.createdBy.id === viewer.id) {
+    return reviewers
+      .filter((reviewer) => !reviewer.isContainer && reviewer.id !== viewer.id && reviewer.vote !== 0)
+      .map((reviewer) => {
+        const kind = reviewer.vote > 0 ? 'approved' : 'changes_requested'
+        return { ...base, id: `${kind}:${reviewer.id}`, kind, actor: person(reviewer), at: null }
+      })
+  }
+
+  const voted = reviewers.some((reviewer) => reviewer.id === viewer.id && reviewer.vote !== 0)
+  const waiting = pull.isDraft || voted ? [] : reviewers.filter(({ id, vote }) => vote === 0 && id && (id === viewer.id || viewer.teams.has(id)))
+  const author = { actor: person(pull.createdBy), at: pull.creationDate }
+  if (waiting.length) {
+    const team = waiting.some((reviewer) => reviewer.id === viewer.id) ? undefined : waiting[0]!.displayName?.split('\\').pop()
+    return [{ ...base, ...author, id: 'review', kind: 'review_requested', ...(team && { team }) }]
+  }
+  return followed.has(refKey(base.repo)) ? [{ ...base, ...author, id: 'opened', kind: 'opened' }] : []
+}
+
+export function commentActivity(org: string, pull: OrgPullRequest, threads: Thread[], viewer: string): PullActivity[] {
+  const azure = orgRepo(org, pull.repository)
+  const base = { repo: repoRef(azure), number: pull.pullRequestId, title: pull.title, url: `${repoUrl(azure)}/pullrequest/${pull.pullRequestId}` }
+  return threads
+    .filter((thread) => !thread.isDeleted)
+    .flatMap((thread) =>
+      thread.comments
+        .filter(({ commentType, isDeleted, content, author }) => commentType === 'text' && !isDeleted && content && author.id !== viewer && !author.descriptor?.startsWith('svc.'))
+        .map((comment) => ({
+          ...base,
+          id: `comment:${thread.id}/${comment.id}`,
+          kind: 'comment' as const,
+          actor: person(comment.author),
+          at: comment.publishedDate,
+          excerpt: comment.content!.slice(0, MAX_EXCERPT),
+        })),
+    )
+}
+
 function threadComments(repo: AzureRepo, number: number, thread: Thread, viewer?: string | null): PullRequestComment[] {
   return thread.comments
     .filter((comment) => comment.commentType === 'text' && !comment.isDeleted && comment.content)
@@ -210,7 +284,7 @@ export function createAzureProvider(request: Request): ProviderImplementation {
 
   const call = createCall(request)
 
-  const me = (credential: ProviderCredential, repo: AzureRepo) => {
+  const me = (credential: ProviderCredential, repo: Pick<AzureRepo, 'org'>) => {
     const key = `${repo.org}|${credential.token}`
     let id = users.get(key)
     if (!id) {
@@ -229,6 +303,45 @@ export function createAzureProvider(request: Request): ProviderImplementation {
     const url = apiUrl(repo, `pullRequests/${number}/threads`)
     const [data, viewerId] = await Promise.all([call<{ value: Thread[] }>(credential, 'GET', url), viewer(credential, repo)])
     return [data.value, viewerId] as const
+  }
+
+  const organizations = async (credential: ProviderCredential) => {
+    const profile = await call<{ id: string }>(credential, 'GET', `${PROFILE_URL}?api-version=${API_VERSION}`)
+    const orgs = await call<{ value: { accountName: string }[] }>(credential, 'GET', `${ORGS_URL}?memberId=${segment(profile.id)}&api-version=${API_VERSION}`)
+    return orgs.value.map((org) => org.accountName)
+  }
+
+  const fromEveryOrg = async <T>(credential: ProviderCredential, load: (org: string) => Promise<T>) => {
+    const results = await Promise.allSettled((await organizations(credential)).map(load))
+    const loaded = results.flatMap((result) => (result.status === 'fulfilled' ? [result.value] : []))
+    const failed = results.find((result) => result.status === 'rejected')
+    if (failed && !loaded.length) throw failed.reason
+    return { loaded, complete: !failed }
+  }
+
+  const orgActivity = async (credential: ProviderCredential, org: string, followed: ReadonlySet<string>): Promise<AccountActivity> => {
+    const api = `https://dev.azure.com/${segment(org)}/_apis`
+    const [viewerId, teams, active] = await Promise.all([
+      me(credential, { org }),
+      call<{ value: { id: string }[] }>(credential, 'GET', `${api}/teams?$mine=true&$top=500&api-version=${API_VERSION}-preview.3`),
+      call<{ value: OrgPullRequest[] }>(credential, 'GET', `${api}/git/pullrequests?searchCriteria.status=active&$top=${ORG_PAGE_SIZE}&api-version=${API_VERSION}`),
+    ])
+    const viewer: Viewer = { id: viewerId, teams: new Set(teams.value.map((team) => team.id)) }
+    const items = active.value.flatMap((pull) => pullActivity(org, pull, viewer, followed))
+    let complete = active.value.length < ORG_PAGE_SIZE
+
+    const own = active.value.filter((pull) => pull.createdBy.id === viewerId)
+    for (let start = 0; start < own.length; start += PARALLEL_THREADS) {
+      const batch = own.slice(start, start + PARALLEL_THREADS).map(async (pull) => {
+        const url = apiUrl(orgRepo(org, pull.repository), `pullRequests/${pull.pullRequestId}/threads`)
+        return commentActivity(org, pull, (await call<{ value: Thread[] }>(credential, 'GET', url)).value, viewerId)
+      })
+      for (const result of await Promise.allSettled(batch)) {
+        if (result.status === 'fulfilled') items.push(...result.value)
+        else complete = false
+      }
+    }
+    return { items, complete }
   }
 
   const postThread = (credential: ProviderCredential, repo: AzureRepo, number: number, body: string) =>
@@ -332,6 +445,18 @@ export function createAzureProvider(request: Request): ProviderImplementation {
       async setThreadStatus(credential, remote, number, threadId, status) {
         const path = `pullRequests/${number}/threads/${positiveId(threadId, 'thread')}`
         await call(credential, 'PATCH', apiUrl(azureRepo(remote), path), { status: THREAD_STATUS[status] })
+      },
+      async activity(credential, { follow }: ActivityQuery) {
+        const followed = new Set(follow.map(refKey))
+        const { loaded, complete } = await fromEveryOrg(credential, (org) => orgActivity(credential, org, followed))
+        return { items: loaded.flatMap((result) => result.items), complete: complete && loaded.every((result) => result.complete) }
+      },
+      async repos(credential) {
+        const { loaded } = await fromEveryOrg(credential, async (org) => {
+          const found = await call<{ value: OrgRepository[] }>(credential, 'GET', `https://dev.azure.com/${segment(org)}/_apis/git/repositories?api-version=${API_VERSION}`)
+          return found.value.filter((repo) => !repo.isDisabled).map((repo) => repoRef(orgRepo(org, repo)))
+        })
+        return loaded.flat()
       },
       async merge(credential, remote, number, { method, sha, deleteBranch }: PullRequestMergeInput) {
         const repo = azureRepo(remote)

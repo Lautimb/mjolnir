@@ -20,12 +20,14 @@ import type {
   PullRequestThread,
   RemoteRepo,
   Repo,
+  RepoRef,
   TerminalProfile,
   ThreadStatus,
   Worktree,
 } from '@mjolnir/core/browser'
 import type { GrantablePermissions } from '@mjolnir/plugin-sdk'
 import type { PluginManifest } from '@mjolnir/plugin-sdk/manifest'
+import type { DefaultMode, InboxItem, InboxState, RepoMode } from './inbox'
 import type { PluginPortRole } from './plugins'
 import type { Settings } from './settings'
 import type { UpdateState } from './updates'
@@ -200,6 +202,16 @@ export interface MjolnirApi {
     finishDeviceFlow(provider: string): Promise<Account>
     cancelDeviceFlow(provider: string): void
     disconnect(provider: string, host: string): Promise<void>
+  }
+  inbox: {
+    state(): Promise<InboxState>
+    check(): void
+    markRead(id: string | null): void
+    repos(): Promise<RepoRef[]>
+    setFallback(mode: DefaultMode): void
+    setRepoMode(repo: RepoRef, mode: RepoMode | null): void
+    onChange(listener: (state: InboxState) => void): () => void
+    onArrived(listener: (items: InboxItem[]) => void): () => void
   }
   pulls: {
     context(repoId: string): Promise<PullRequestContext>

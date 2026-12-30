@@ -15,6 +15,7 @@ export interface Settings {
   diffTree: boolean
   hiddenPluginViews: string[]
   launchAgent: LaunchAgent
+  notifyInbox: boolean
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -28,6 +29,7 @@ export const DEFAULT_SETTINGS: Settings = {
   diffTree: true,
   hiddenPluginViews: [],
   launchAgent: 'claude',
+  notifyInbox: true,
 }
 
 export const TERMINAL_FONT_SIZE = { min: 8, max: 32, default: DEFAULT_SETTINGS.terminalFontSize }

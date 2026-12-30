@@ -1,5 +1,7 @@
 import type { ParsedRemote, RemoteRepo } from './remote'
 import type {
+  AccountActivity,
+  ActivityQuery,
   ChecksState,
   CreatePullRequestInput,
   Person,
@@ -16,6 +18,8 @@ import type {
   PullRequestReviewInput,
   PullRequestSummary,
   PullRequestThread,
+  PullActivity,
+  RepoRef,
   ReviewDecision,
 } from './types'
 
@@ -115,6 +119,64 @@ export function toThreads(comments: GitHubReviewComment[], me: string | null = n
     }
   }
   return [...threads.values()]
+}
+
+interface GitHubSearch {
+  incomplete_results: boolean
+  total_count: number
+  items: { number: number; title: string; user: GitHubUser; html_url: string; created_at: string; repository_url: string }[]
+}
+
+interface GitHubActor {
+  login: string
+  avatarUrl: string
+  __typename: string
+}
+
+interface GitHubNote {
+  id: string
+  author: GitHubActor | null
+  bodyText: string
+  createdAt: string
+}
+
+interface GitHubOwnPull {
+  number: number
+  title: string
+  url: string
+  repository: { name: string; owner: { login: string } }
+  latestReviews: { nodes: { id: string; state: string; submittedAt: string | null; bodyText: string; author: GitHubActor | null }[] }
+  comments: { nodes: GitHubNote[] }
+  reviewThreads: { nodes: { comments: { nodes: GitHubNote[] } }[] }
+}
+
+const ACTOR = 'author { login avatarUrl __typename }'
+const NOTE = `nodes { id bodyText createdAt ${ACTOR} }`
+const OWN_PULLS = `query { viewer { login pullRequests(states: OPEN, first: 30, orderBy: { field: UPDATED_AT, direction: DESC }) { nodes {
+  number title url repository { name owner { login } }
+  latestReviews(first: 20) { nodes { id state submittedAt bodyText ${ACTOR} } }
+  comments(last: 30) { ${NOTE} }
+  reviewThreads(last: 20) { nodes { comments(last: 10) { ${NOTE} } } }
+} } } }`
+
+const MAX_EXCERPT = 200
+const MAX_REPO_PAGES = 10
+
+export function ownPullActivity(pull: GitHubOwnPull, viewer: string): PullActivity[] {
+  const base = { repo: { host: GITHUB_HOST, owner: pull.repository.owner.login, name: pull.repository.name }, number: pull.number, title: pull.title, url: pull.url }
+  const isSomeoneElse = <T extends { author: GitHubActor | null }>(entry: T): entry is T & { author: GitHubActor } =>
+    entry.author !== null && entry.author.login !== viewer && entry.author.__typename !== 'Bot'
+  const actor = ({ login, avatarUrl }: GitHubActor): Person => ({ login, avatarUrl })
+  const reviews = pull.latestReviews.nodes.filter(isSomeoneElse).flatMap((review): PullActivity[] => {
+    const kind = review.state === 'APPROVED' ? 'approved' : review.state === 'CHANGES_REQUESTED' ? 'changes_requested' : review.bodyText ? 'comment' : null
+    if (!kind) return []
+    return [{ ...base, id: `review:${review.id}`, kind, actor: actor(review.author), at: review.submittedAt, ...(review.bodyText && { excerpt: review.bodyText.slice(0, MAX_EXCERPT) }) }]
+  })
+  const notes = [...pull.comments.nodes, ...pull.reviewThreads.nodes.flatMap((thread) => thread.comments.nodes)].filter(isSomeoneElse)
+  return [
+    ...reviews,
+    ...notes.map((note): PullActivity => ({ ...base, id: `comment:${note.id}`, kind: 'comment', actor: actor(note.author), at: note.createdAt, excerpt: note.bodyText.slice(0, MAX_EXCERPT) })),
+  ]
 }
 
 interface GitHubCheckRuns {
@@ -314,6 +376,41 @@ export function createGitHubClient({ token, fetch = globalThis.fetch, apiUrl = '
       const id = Number(commentId)
       if (!Number.isSafeInteger(id) || id <= 0) throw new RangeError(`Invalid comment id: ${commentId}`)
       await request(`${repoPath(repo)}/${threadId === null ? 'issues' : 'pulls'}/comments/${id}`, { method: 'DELETE' })
+    },
+
+    async activity({ follow }: ActivityQuery): Promise<AccountActivity> {
+      const query = encodeURIComponent('is:open is:pr draft:false archived:false review-requested:@me')
+      const [requested, own, ...followed] = await Promise.all([
+        request<GitHubSearch>(`/search/issues?q=${query}&sort=updated&per_page=100`),
+        request<{ data?: { viewer: { login: string; pullRequests: { nodes: GitHubOwnPull[] } } }; errors?: { message: string }[] }>('/graphql', { method: 'POST', body: { query: OWN_PULLS } }),
+        ...follow.map((repo) => request<GitHubPull[]>(`${repoPath({ ...repo, provider: github.id })}/pulls?state=open&sort=created&direction=desc&per_page=30`).then((pulls) => ({ repo, pulls }), () => null)),
+      ])
+      if (!own.data) throw new ProviderRequestError(502, own.errors?.[0]?.message ?? 'GraphQL request failed')
+      const { login: viewerName, pullRequests } = own.data.viewer
+      const waiting = requested.items.map((pull): PullActivity => {
+        const [owner = '', name = ''] = pull.repository_url.split('/').slice(-2)
+        return { id: 'review', kind: 'review_requested', repo: { host: GITHUB_HOST, owner, name }, number: pull.number, title: pull.title, url: pull.html_url, actor: person(pull.user), at: pull.created_at }
+      })
+      const waitingUrls = new Set(waiting.map((entry) => entry.url))
+      const opened = followed.flatMap((result) =>
+        (result?.pulls ?? [])
+          .filter((pull) => pull.user.login !== viewerName && !waitingUrls.has(pull.html_url))
+          .map((pull): PullActivity => ({ id: 'opened', kind: 'opened', repo: result!.repo, number: pull.number, title: pull.title, url: pull.html_url, actor: person(pull.user), at: pull.created_at })),
+      )
+      return {
+        items: [...waiting, ...pullRequests.nodes.flatMap((pull) => ownPullActivity(pull, viewerName)), ...opened],
+        complete: !requested.incomplete_results && requested.total_count <= requested.items.length && !followed.includes(null),
+      }
+    },
+
+    async repos(): Promise<RepoRef[]> {
+      const found: RepoRef[] = []
+      for (let page = 1; page <= MAX_REPO_PAGES; page++) {
+        const repos = await request<{ name: string; archived: boolean; owner: { login: string } }[]>(`/user/repos?per_page=100&sort=pushed&page=${page}`)
+        found.push(...repos.filter((repo) => !repo.archived).map((repo) => ({ host: GITHUB_HOST, owner: repo.owner.login, name: repo.name })))
+        if (repos.length < 100) break
+      }
+      return found
     },
 
     headRefspec: (number: number) => `pull/${pullNumber(number)}/head`,

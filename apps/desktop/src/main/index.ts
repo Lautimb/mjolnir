@@ -6,6 +6,7 @@ import { nextZoom } from '../shared/zoom'
 import { Accounts } from './accounts'
 import { AgentStatusFiles } from './agent-status'
 import { detectEnvironment } from './environment'
+import { Inbox } from './inbox'
 import { registerIpc } from './ipc'
 import { PluginBackgrounds } from './plugins/backgrounds'
 import { PluginCatalog } from './plugins/catalog'
@@ -124,6 +125,10 @@ void app.whenReady().then(async () => {
     },
   })
   const accounts = new Accounts(join(userData, 'accounts.json'), environment.repoHosts, plugins.providers)
+  const inbox = new Inbox(join(userData, 'inbox.json'), accounts, {
+    changed: (state) => window.send('inbox:changed', state),
+    arrived: (items) => window.send('inbox:arrived', items),
+  })
   const updater = new Updater(join(userData, 'update-attempt.json'), (state) => window.send('updates:changed', state))
   await plugins.registry.init()
   servePlugins((pluginId) => plugins.registry.root(pluginId))
@@ -135,6 +140,7 @@ void app.whenReady().then(async () => {
     workspace,
     accounts,
     pulls: new Pulls(workspace, accounts, plugins.providers),
+    inbox,
     terminals,
     agentStatus,
     plugins: plugins.registry,
@@ -144,6 +150,7 @@ void app.whenReady().then(async () => {
   })
   window.open()
   void updater.start()
+  inbox.start()
   app.on('activate', () => window.open())
 })
 

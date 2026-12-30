@@ -1,6 +1,9 @@
 import type {
   CreatePullRequestInput,
+  AccountActivity,
+  ActivityQuery,
   CredentialSource,
+  RepoRef,
   PullRequestComment,
   PullRequestDetail,
   LineCommentInput,
@@ -14,6 +17,11 @@ import type {
 import type { ParsedRemote, RemoteRepo } from './remote'
 
 export type {
+  AccountActivity,
+  ActivityKind,
+  ActivityQuery,
+  PullActivity,
+  RepoRef,
   ChecksState,
   CreatePullRequestInput,
   DiffSide,
@@ -61,6 +69,8 @@ export interface PullRequestProvider {
   reply?(repo: RemoteRepo, number: number, threadId: string, body: string): Promise<PullRequestComment>
   deleteComment?(repo: RemoteRepo, number: number, commentId: string, threadId: string | null): Promise<void>
   setThreadStatus?(repo: RemoteRepo, number: number, threadId: string, status: ThreadStatus): Promise<void>
+  activity?(query: ActivityQuery): Promise<AccountActivity>
+  repos?(): Promise<RepoRef[]>
   headRefspec(number: number): string
 }
 
