@@ -131,7 +131,7 @@ interface HostApi {
   providers: { register(id, implementation): Unsubscribe }        // solo en el background
   workspace: { repos(); worktrees(repoId); branches(repoId) }    // permissions.workspace = "read"
   repoFiles: { list(session, dir); read(session, path); write(session, path, text); delete(session, path) }  // dentro de permissions.repoFiles
-  ui: { notify(message, kind); openExternal(url); newSession({ repoId, branch }); openView(viewId, params) }
+  ui: { notify(message, kind); openExternal(url); newSession({ repoId?, remote?, branch, ticket? }); review({ remote, number, ticket? }); openView(viewId, params) }
 }
 ```
 
@@ -139,8 +139,8 @@ interface HostApi {
 - `http.request` devuelve status, headers y body (texto o base64) más timings, que es lo que necesita el cliente HTTP para mostrar la respuesta.
 - `repoFiles` existe por las colecciones por repo del cliente HTTP (por ejemplo `.mjolnir/http/**`). `session` es la que llega en el contexto (`repoId` + `worktree`); main verifica que el worktree exista en ese repo. Los paths son relativos, con `/`, y se validan en el SDK (`isSafeRepoPath`): nunca `.git` ni los nombres que Windows resuelve a `.git` (punto o espacio final, nombres cortos 8.3), porque escribir ahí es ejecutar código vía hooks. Main no sigue symlinks, escribe de forma atómica y limita el tamaño (5 MB por archivo, 5000 archivos por listado). `list` solo recorre las carpetas que pueden contener algo que matchee los globs: con `.mjolnir/http/**` no entra a `node_modules`.
 - `accounts.credential` devuelve `{ host, token, source }`, lo mismo que recibe un proveedor, para que una vista arme el header correcto (PAT → Basic, CLI → Bearer). `accounts.token` es solo el token.
-- `ui.newSession` abre el formulario de nueva sesión del repo con la branch completada; no crea nada sin que el usuario elija la base y confirme. Solo lo atienden las vistas que ven la sesión (`workspace` o `repoFiles`).
-- Implementado hasta ahora: `context`, `storage`, `secrets`, `http`, `repoFiles`, `accounts.token`, `accounts.credential`, `providers.register` y `ui.notify` / `ui.openExternal` / `ui.newSession`. `workspace.*` y `ui.openView` llegan con las fases que los usan.
+- `ui.newSession` abre el diálogo para comenzar una tarea con la branch completada; no crea nada sin que el usuario elija repo, base y agente y confirme. `remote` (`host`, `owner`, `name`) o `repoId` solo sugieren el repo. `ui.review` abre el mismo diálogo para el code review de un PR: el plugin manda el remoto y el número, y el host busca el clon local y le pide los datos del PR al proveedor. Las dos devuelven la sesión que se abrió, o `null` si se canceló, así el plugin recién actúa (por ejemplo, mueve la card) cuando la sesión existe. Solo las atiende la vista activa de un plugin con `workspace` o `repoFiles`, aunque no haya una sesión de repo abierta.
+- Implementado hasta ahora: `context`, `storage`, `secrets`, `http`, `repoFiles`, `accounts.token`, `accounts.credential`, `providers.register` y `ui.notify` / `ui.openExternal` / `ui.newSession` / `ui.review`. `workspace.*` y `ui.openView` llegan con las fases que los usan.
 
 **Versionado**: los tipos que cruzan la frontera (`RemoteRepo`, `PullRequest*`, `CredentialSource`) viven en `@mjolnir/plugin-sdk/providers` y core los reexporta. `additions`, `deletions` y `changedFiles` del detalle de un PR pueden ser `null` (Azure no los da) y la UI los oculta. Cambiarlos de forma incompatible es subir `api` a 2; el host puede soportar 1 y 2 a la vez durante una transición.
 

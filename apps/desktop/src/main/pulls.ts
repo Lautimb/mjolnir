@@ -8,6 +8,7 @@ import {
   type PullRequestReviewInput,
   type PullRequestProvider,
   type RemoteRepo,
+  type Worktree,
 } from '@mjolnir/core'
 import type { DiffFile, PullRequestContext, PullRequestDiff } from '../shared/api'
 import { AppError } from '../shared/errors'
@@ -104,10 +105,34 @@ export class Pulls {
   async diff(repoId: string, number: number, base: string): Promise<PullRequestDiff> {
     const { repo, git, diff } = this.workspace.open(repoId)
     const refspec = await this.call(repoId, async (pulls) => pulls.headRefspec(number))
-    await git.fetchRef(repo.path, refspec, pullRef(number))
-    await git.fetchRef(repo.path, `refs/heads/${base}`, baseRef(number))
+    await git.fetchRefs(repo.path, [
+      { source: refspec, target: pullRef(number) },
+      { source: `refs/heads/${base}`, target: baseRef(number) },
+    ])
     const from = (await git.mergeBase(repo.path, baseRef(number), pullRef(number))) ?? baseRef(number)
     return { from, to: pullRef(number), files: await diff.files(repo.path, from, pullRef(number)) }
+  }
+
+  async openReview(repoId: string, number: number): Promise<Worktree> {
+    const { repo, git } = this.workspace.open(repoId)
+    const detail = await this.get(repoId, number)
+    const refspec = await this.call(repoId, async (pulls) => pulls.headRefspec(number))
+    const base = `origin/${detail.baseRef}`
+    await git.fetchRef(repo.path, `refs/heads/${detail.baseRef}`, `refs/remotes/${base}`)
+
+    const branch = `refs/heads/${detail.headRef}`
+    let failure: unknown = null
+    for (const source of detail.headSha ? [refspec, branch] : [branch]) {
+      try {
+        await git.fetchRef(repo.path, source, pullRef(number))
+      } catch (error) {
+        failure = error
+        continue
+      }
+      const head = await git.commit(repo.path, detail.headSha || pullRef(number))
+      if (head) return this.workspace.openReview(repoId, number, head, base)
+    }
+    throw failure ?? new AppError('reviewUnavailable', { number: String(number) })
   }
 
   async diffFile(repoId: string, from: string, to: string, change: FileChange): Promise<DiffFile> {

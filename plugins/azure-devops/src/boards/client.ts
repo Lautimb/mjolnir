@@ -1,19 +1,24 @@
 import { HostError, type ProviderCredential } from '@mjolnir/plugin-sdk'
 import { apiUrl, createCall, segment, type Request } from '../api'
 import {
+  HOST,
   MAX_ITEMS,
   itemsQuery,
   movePatch,
   takePatch,
   toBoard,
+  toLinkedPull,
   toWorkItem,
+  type ArtifactRef,
   type Board,
   type BoardColumn,
   type Iteration,
+  type LinkedPull,
   type Me,
   type Named,
   type PatchOperation,
   type RawBoard,
+  type RawPullRequest,
   type RawWorkItem,
   type Scope,
   type TeamArea,
@@ -28,7 +33,7 @@ interface List<T> {
   value: T[]
 }
 
-const orgUrl = (org: string) => `https://dev.azure.com/${segment(org)}`
+const orgUrl = (org: string) => `https://${HOST}/${segment(org)}`
 const projectUrl = (org: string, project: string) => `${orgUrl(org)}/${segment(project)}`
 const teamUrl = ({ org, project, team }: Scope) => `${projectUrl(org, project)}/${segment(team)}`
 
@@ -79,6 +84,11 @@ export function createBoardsClient(request: Request, credential: ProviderCredent
     async repositories(org: string, project: string): Promise<Named[]> {
       const data = await get<List<Named>>(apiUrl(`${projectUrl(org, project)}/_apis/git/repositories`))
       return data.value
+    },
+
+    async pull(org: string, link: ArtifactRef): Promise<LinkedPull> {
+      const url = `${projectUrl(org, link.projectId)}/_apis/git/repositories/${segment(link.repoId)}/pullrequests/${segment(link.name)}`
+      return toLinkedPull(org, await get<RawPullRequest>(apiUrl(url)))
     },
 
     async iterations(scope: Scope): Promise<Iteration[]> {

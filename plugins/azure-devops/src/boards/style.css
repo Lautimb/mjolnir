@@ -150,6 +150,19 @@ body {
   gap: 6px;
 }
 
+.card-start {
+  width: 20px;
+  height: 20px;
+  margin-left: auto;
+  opacity: 0;
+}
+
+.card:hover .card-start,
+.card:focus-within .card-start {
+  color: var(--color-accent);
+  opacity: 1;
+}
+
 .card-id {
   border: 0;
   padding: 0;
@@ -252,6 +265,25 @@ body {
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+.detail-pull {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.detail-pull > .link {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.detail-section {
+  margin: 0;
+  color: var(--color-subtle);
+  font-size: var(--text-sm);
+  font-weight: 600;
 }
 
 .detail-description {

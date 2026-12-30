@@ -9,6 +9,7 @@ import {
   movePatch,
   parseArtifact,
   startColumn,
+  startPoint,
   takePatch,
   toBoard,
   toWorkItem,
@@ -36,6 +37,7 @@ const item = (overrides: Partial<WorkItem> = {}): WorkItem => ({
   type: 'User Story',
   title: 'Login con SSO',
   description: '',
+  acceptance: '',
   state: 'New',
   assignedTo: null,
   column: 'To Do',
@@ -79,7 +81,7 @@ describe('parseArtifact', () => {
 })
 
 describe('toWorkItem', () => {
-  it('reads the board column from the board own field and keeps only git links', () => {
+  it('reads the board column from the board own field, the repro steps of a bug and only the git links', () => {
     const parsed = toWorkItem(
       {
         id: 7,
@@ -87,6 +89,8 @@ describe('toWorkItem', () => {
         fields: {
           'System.WorkItemType': 'Bug',
           'System.Title': 'Falla el login',
+          'Microsoft.VSTS.TCM.ReproSteps': '<p>Entrar sin red</p>',
+          'Microsoft.VSTS.Common.AcceptanceCriteria': 'Muestra el error',
           'System.State': 'Active',
           'System.AssignedTo': { id: 'u1', displayName: 'Ada', uniqueName: 'ada@acme.io' },
           'System.Tags': 'web; urgente',
@@ -105,7 +109,8 @@ describe('toWorkItem', () => {
       rev: 2,
       type: 'Bug',
       title: 'Falla el login',
-      description: '',
+      description: '<p>Entrar sin red</p>',
+      acceptance: 'Muestra el error',
       state: 'Active',
       assignedTo: { id: 'u1', name: 'Ada', uniqueName: 'ada@acme.io' },
       column: 'WIP',
@@ -183,6 +188,14 @@ describe('taking a card', () => {
   it('starts it in the first in-progress column only when it has not started', () => {
     expect(startColumn(item(), board)?.name).toBe('WIP')
     expect(startColumn(item({ column: 'Review', state: 'Active' }), board)).toBeNull()
+  })
+
+  it('continues on the linked branch, in its repo, and otherwise suggests a new one', () => {
+    const scope = { org: 'acme', project: 'Web', team: 'Web Team' }
+    const repos = [{ id: 'r1', name: 'site' }]
+    const link = { kind: 'branch' as const, projectId: 'p1', repoId: 'r1', name: 'feat/sso' }
+    expect(startPoint(item({ links: [link] }), scope, repos)).toEqual({ branch: 'feat/sso', remote: { host: 'dev.azure.com', owner: 'acme/Web', name: 'site' } })
+    expect(startPoint(item({ links: [{ ...link, repoId: 'other' }] }), scope, repos)).toEqual({ branch: 'feat/42-login-con-sso' })
   })
 
   it('suggests a branch from the type, the id and the title', () => {

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Check, ExternalLink, MessageSquareWarning } from 'lucide-react'
+import { Bot, Check, ExternalLink, MessageSquareWarning } from 'lucide-react'
 import type { FileChange, PullRequestComment, PullRequestDetail as Detail, PullRequestReviewInput } from '@mjolnir/core/browser'
 import type { PullRequestDiff } from '../../../shared/api'
 import { DiffBrowser } from '../diff/DiffBrowser'
@@ -25,6 +25,7 @@ interface Props {
   canMerge: boolean
   canComment: boolean
   onChanged(): void
+  onReview(repoId: string, number: number): void
   sideBySide: boolean
   tree: boolean
   onTreeChange(tree: boolean): void
@@ -50,7 +51,7 @@ function Comment({ comment }: { comment: Pick<PullRequestComment, 'author' | 'bo
   )
 }
 
-export function PullRequestDetail({ repoId, number, providerName, canReview, canMerge, canComment, onChanged, sideBySide, tree, onTreeChange }: Props) {
+export function PullRequestDetail({ repoId, number, providerName, canReview, canMerge, canComment, onChanged, onReview, sideBySide, tree, onTreeChange }: Props) {
   const { t } = useI18n()
   const ago = useRelativeTime()
   const [detail, setDetail] = useState<Detail | null>(null)
@@ -132,6 +133,12 @@ export function PullRequestDetail({ repoId, number, providerName, canReview, can
             <ExternalLink size={13} />
             {t('pulls.openInProvider', { provider: providerName })}
           </Button>
+          {detail.state === 'open' && (
+            <Button onClick={() => onReview(repoId, number)}>
+              <Bot size={13} />
+              {t('pulls.codeReview')}
+            </Button>
+          )}
         </div>
         <Segmented
           className="self-start"

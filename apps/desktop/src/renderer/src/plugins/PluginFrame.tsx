@@ -9,9 +9,9 @@ interface Props extends Omit<ChannelOptions, 'frame' | 'plugin' | 'role'> {
   active: boolean
 }
 
-export function PluginFrame({ entry, title, active, ...channel }: Props) {
+export function PluginFrame({ entry, title, active, onLaunch, ...channel }: Props) {
   const frame = useRef<HTMLIFrameElement>(null)
-  const connect = usePluginChannel({ ...channel, frame, plugin: entry.plugin, role: 'view' })
+  const connect = usePluginChannel({ ...channel, onLaunch: active ? onLaunch : undefined, frame, plugin: entry.plugin, role: 'view' })
 
   return (
     <section hidden={!active} className={MAIN_COLUMN}>

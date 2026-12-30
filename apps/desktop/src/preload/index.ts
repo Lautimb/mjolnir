@@ -80,6 +80,7 @@ const api: MjolnirApi = {
     commentOnLine: (repoId, number, input) => ipcRenderer.invoke('pulls:commentOnLine', repoId, number, input),
     reply: (repoId, number, threadId, body) => ipcRenderer.invoke('pulls:reply', repoId, number, threadId, body),
     create: (repoId, worktreePath, input) => ipcRenderer.invoke('pulls:create', repoId, worktreePath, input),
+    openReview: (repoId, number) => ipcRenderer.invoke('pulls:openReview', repoId, number),
     diff: (repoId, number, base) => ipcRenderer.invoke('pulls:diff', repoId, number, base),
     diffFile: (repoId, from, to, change) => ipcRenderer.invoke('pulls:diffFile', repoId, from, to, change),
   },

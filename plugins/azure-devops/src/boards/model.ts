@@ -1,3 +1,5 @@
+import type { RepoRemote } from '@mjolnir/plugin-sdk'
+
 export interface Scope {
   org: string
   project: string
@@ -62,6 +64,7 @@ export interface WorkItem {
   type: string
   title: string
   description: string
+  acceptance: string
   state: string
   assignedTo: Identity | null
   column: string | null
@@ -104,7 +107,36 @@ export interface PatchOperation {
   value: unknown
 }
 
+export interface RawPullRequest {
+  pullRequestId: number
+  title: string
+  status: string
+  repository: { name: string; project: { name: string } }
+}
+
+export interface LinkedPull {
+  number: number
+  title: string
+  open: boolean
+  remote: RepoRemote
+}
+
 export const MAX_ITEMS = 200
+
+export const HOST = 'dev.azure.com'
+
+export function repoRemote(org: string, project: string, name: string): RepoRemote {
+  return { host: HOST, owner: `${org}/${project}`, name }
+}
+
+export function toLinkedPull(org: string, raw: RawPullRequest): LinkedPull {
+  return {
+    number: raw.pullRequestId,
+    title: raw.title,
+    open: raw.status === 'active',
+    remote: repoRemote(org, raw.repository.project.name, raw.repository.name),
+  }
+}
 
 export function toBoard(raw: RawBoard): Board {
   return {
@@ -172,7 +204,8 @@ export function toWorkItem(raw: RawWorkItem, board: Board): WorkItem {
     rev: raw.rev,
     type: text(fields['System.WorkItemType']),
     title: text(fields['System.Title']),
-    description: text(fields['System.Description']),
+    description: text(fields['System.Description']) || text(fields['Microsoft.VSTS.TCM.ReproSteps']),
+    acceptance: text(fields['Microsoft.VSTS.Common.AcceptanceCriteria']),
     state: text(fields['System.State']),
     assignedTo: identity(fields['System.AssignedTo']),
     column: text(fields[board.columnField]) || null,
@@ -249,6 +282,14 @@ export function branchName(item: WorkItem): string {
     .slice(0, MAX_SLUG)
     .replace(/^-+|-+$/g, '')
   return `${FIX_TYPES.has(item.type) ? 'fix' : 'feat'}/${item.id}${slug ? `-${slug}` : ''}`
+}
+
+export function startPoint(item: WorkItem, scope: Scope, repos: Named[]): { branch: string; remote?: RepoRemote } {
+  for (const link of item.links) {
+    const repo = link.kind === 'branch' && repos.find((candidate) => candidate.id === link.repoId)
+    if (repo) return { branch: link.name, remote: repoRemote(scope.org, scope.project, repo.name) }
+  }
+  return { branch: branchName(item) }
 }
 
 export function defaultIteration(iterations: Iteration[]): Iteration | null {

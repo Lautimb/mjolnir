@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { AGENT_SETTINGS_ENV, envReference, promptArgument, sameHost, supportsPrompt, type Repo, type TerminalProfile, type Worktree } from '@mjolnir/core/browser'
-import { readTheme, type NewSessionRequest, type NotifyKind, type PluginContext, type WorkspaceSession } from '@mjolnir/plugin-sdk'
+import { readTheme, type NotifyKind, type PluginContext, type WorkspaceSession } from '@mjolnir/plugin-sdk'
 import { appErrorCode } from '../../../shared/errors'
 import type { Settings } from '../../../shared/settings'
 import { useChangedFiles } from '../diff/useChangedFiles'
@@ -11,9 +11,11 @@ import { PluginFrame } from '../plugins/PluginFrame'
 import { PluginsView } from '../plugins/PluginsView'
 import { usePlugins } from '../plugins/usePlugins'
 import { AddRepoDialog } from '../sessions/AddRepoDialog'
-import { repoKeyPrefix, SCRATCH_KEY, sessionKey, type SessionDraft } from '../sessions/model'
-import type { TakeLaunch } from '../sessions/NewSessionForm'
+import { repoKeyPrefix, SCRATCH_KEY, sessionKey } from '../sessions/model'
+import { LaunchDialog } from '../sessions/LaunchDialog'
+import { type AgentPrompt, type LaunchStart } from '../sessions/launch'
 import { Sidebar } from '../sessions/Sidebar'
+import { useLaunch } from '../sessions/useLaunch'
 import { useSessions } from '../sessions/useSessions'
 import { useWorkspace } from '../sessions/useWorkspace'
 import { SettingsView } from '../settings/SettingsView'
@@ -36,7 +38,6 @@ import { useNotice } from './useNotice'
 const DiffView = lazy(() => import('../diff/DiffView').then((module) => ({ default: module.DiffView })))
 const PullsView = lazy(() => import('../pulls/PullsView').then((module) => ({ default: module.PullsView })))
 
-
 interface Props {
   settings: Settings
   onSettingsChange: UpdateSettings
@@ -56,7 +57,7 @@ export function App({ settings, onSettingsChange: updateSettings }: Props) {
   const { plugins } = usePlugins()
   const updates = useUpdates()
   const [mountedViews, setMountedViews] = useState<PluginViewKey[]>([])
-  const [sessionDraft, setSessionDraft] = useState<SessionDraft | null>(null)
+  const launch = useLaunch()
 
   const { restore: restoreTabs, close: closeTabs, wake: wakeTab } = terminals
   useEffect(() => {
@@ -87,7 +88,6 @@ export function App({ settings, onSettingsChange: updateSettings }: Props) {
     [views, locale, settings.hiddenPluginViews],
   )
   const pluginContext = useMemo<Omit<PluginContext, 'session'>>(() => ({ locale, theme: readTheme(getComputedStyle(document.documentElement)) }), [locale])
-  const newSessionFromPlugin = useCallback((request: NewSessionRequest) => setSessionDraft({ ...request, nonce: Date.now() }), [])
   const notifyFromPlugin = useCallback((message: string, kind: NotifyKind) => setNotice(message, kind === 'error' ? 'danger' : 'info'), [setNotice])
 
   useEffect(() => {
@@ -166,14 +166,14 @@ export function App({ settings, onSettingsChange: updateSettings }: Props) {
     await workspace.removeRepo(repo.id)
   }
 
-  const createSession = async (repo: Repo, branch: string, base: string, take?: TakeLaunch) => {
+  const startSession = async (repo: Repo, openWorktree: () => Promise<Worktree>, take?: AgentPrompt) => {
     const hostProfiles = profiles.filter((profile) => sameHost(profile.host, repo.host))
     const profile = take && hostProfiles.find(supportsPrompt)
     if (take && !profile) throw new Error(hostProfiles[0] ? t('errors.promptUnsupported', { profile: hostProfiles[0].label }) : t('errors.noTerminal'))
-    const worktree = await workspace.createWorktree(repo.id, branch, base)
+    const worktree = await openWorktree()
     const key = sessionKey(repo, worktree)
     setActiveKey(key)
-    if (!take || !profile) return
+    if (!take || !profile) return worktree
     terminals.open(key, {
       profile,
       label: take.agent.label,
@@ -188,7 +188,20 @@ export function App({ settings, onSettingsChange: updateSettings }: Props) {
         envReference(profile, AGENT_SETTINGS_ENV),
       ),
     })
+    return worktree
+  }
+
+  const openBranch = async (repo: Repo, branch: string, base: string) =>
+    worktrees[repo.id]?.find((worktree) => worktree.branch === branch) ?? (await workspace.createWorktree(repo.id, branch, base))
+
+  const startLaunch = async ({ repo, target, agentPrompt }: LaunchStart) => {
+    const worktree = await startSession(
+      repo,
+      () => (target.kind === 'review' ? workspace.openReview(repo.id, target.number) : openBranch(repo, target.branch, target.base)),
+      agentPrompt,
+    )
     setView('sessions')
+    launch.finish({ repoId: repo.id, worktree: worktree.path, repoName: repo.name, branch: worktree.branch })
   }
 
   const removeSession = async (repo: Repo, worktree: Worktree) => {
@@ -238,10 +251,8 @@ export function App({ settings, onSettingsChange: updateSettings }: Props) {
         }}
         onAddRepo={() => setAddingRepo(true)}
         onRemoveRepo={removeRepo}
-        onCreateSession={createSession}
+        onCreateSession={async (repo, branch, base) => void (await startSession(repo, () => openBranch(repo, branch, base)))}
         onRemoveSession={removeSession}
-        draft={sessionDraft}
-        onDraftDone={() => setSessionDraft(null)}
       />
       <section hidden={view !== 'sessions'} className={MAIN_COLUMN}>
         <TabBar
@@ -285,7 +296,7 @@ export function App({ settings, onSettingsChange: updateSettings }: Props) {
       )}
       {view === 'pulls' && (
         <Suspense fallback={<section className={MAIN_COLUMN} />}>
-          <PullsView session={session} sideBySide={settings.diffSideBySide} tree={settings.diffTree} onTreeChange={(diffTree) => updateSettings({ diffTree })} onOpenSettings={() => setView('settings')} />
+          <PullsView session={session} sideBySide={settings.diffSideBySide} tree={settings.diffTree} onTreeChange={(diffTree) => updateSettings({ diffTree })} onOpenSettings={() => setView('settings')} onReview={(repoId, number) => void launch.ask({ kind: 'review', repoId, number })} />
         </Suspense>
       )}
       {views
@@ -299,12 +310,24 @@ export function App({ settings, onSettingsChange: updateSettings }: Props) {
             context={pluginContext}
             session={pluginSession}
             onNotify={notifyFromPlugin}
-            onNewSession={newSessionFromPlugin}
+            onLaunch={launch.ask}
           />
         ))}
       <PluginBackgrounds plugins={plugins} context={pluginContext} session={pluginSession} onNotify={notifyFromPlugin} />
       <StatusBar session={session} changes={changes} onOpenDiff={() => changeView('diff')} />
       {addingRepo && <AddRepoDialog existing={repos} onAdd={addRepo} onClose={() => setAddingRepo(false)} />}
+      {launch.request && (
+        <LaunchDialog
+          request={launch.request}
+          repos={repos}
+          worktrees={worktrees}
+          activeRepoId={sessionRepo?.id}
+          agent={settings.launchAgent}
+          onAgentChange={(launchAgent) => updateSettings({ launchAgent })}
+          onStart={startLaunch}
+          onCancel={() => launch.finish(null)}
+        />
+      )}
       {notice && <Toast notice={notice} onClose={dismissNotice} />}
     </div>
   )

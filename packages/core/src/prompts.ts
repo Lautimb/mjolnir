@@ -3,7 +3,7 @@ import type { TerminalProfile } from './profiles'
 export const PROMPT_ENV = 'MJOLNIR_PROMPT'
 export const MAX_PROMPT = 16_000
 export const TAKE_PROMPT_FILE = '.mjolnir/prompts/take.md'
-export const PROMPT_VARS = ['id', 'title', 'url', 'branch', 'description'] as const
+export const PROMPT_VARS = ['id', 'title', 'url', 'branch', 'base', 'description'] as const
 
 export type PromptVar = (typeof PROMPT_VARS)[number]
 

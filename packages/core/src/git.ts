@@ -92,7 +92,26 @@ export function createGit(exec: Exec, paths: PathApi) {
     },
 
     async fetchRef(repo: string, source: string, target: string, remote = 'origin'): Promise<void> {
-      await git(repo, 'fetch', '--no-tags', remote, `+${safeRef(source)}:${safeRef(target)}`)
+      await this.fetchRefs(repo, [{ source, target }], remote)
+    },
+
+    async fetchRefs(repo: string, refs: { source: string; target: string }[], remote = 'origin'): Promise<void> {
+      await git(repo, 'fetch', '--no-tags', remote, ...refs.map(({ source, target }) => `+${safeRef(source)}:${safeRef(target)}`))
+    },
+
+    async commit(dir: string, ref: string): Promise<string | null> {
+      return orNull(git(dir, 'rev-parse', '--verify', '--quiet', `${safeRef(ref)}^{commit}`))
+    },
+
+    async syncWorktree(dir: string, marker: string, target: string): Promise<boolean> {
+      const [head, commit] = await Promise.all([this.commit(dir, 'HEAD'), this.commit(dir, target)])
+      if (!commit) return false
+      if (head !== commit) {
+        if (head !== (await this.commit(dir, marker)) || (await this.changedFiles(dir)) > 0) return false
+        await git(dir, 'reset', '--hard', commit)
+      }
+      await git(dir, 'update-ref', safeRef(marker), commit)
+      return true
     },
 
     async publishState(dir: string): Promise<{ upstream: string | null; ahead: number }> {

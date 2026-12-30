@@ -41,11 +41,18 @@ describe('boards client', () => {
 
   it('moves a card with a JSON Patch on the work item', async () => {
     const { client, requests } = fake(() => ({ ...raw(42), rev: 4, fields: { ...raw(42).fields, 'System.State': 'Closed', 'WEF_1_Kanban.Column': 'Done' } }))
-    const item: WorkItem = { id: 42, rev: 3, type: 'User Story', title: '', description: '', state: 'New', assignedTo: null, column: 'To Do', done: false, tags: [], links: [] }
+    const item: WorkItem = { id: 42, rev: 3, type: 'User Story', title: '', description: '', acceptance: '', state: 'New', assignedTo: null, column: 'To Do', done: false, tags: [], links: [] }
     const updated = await client.move(scope, board, item, board.columns[1]!)
     expect(requests[0]).toMatchObject({ method: 'PATCH', headers: { 'Content-Type': 'application/json-patch+json' } })
     expect(JSON.parse(requests[0]!.body!.data)).toContainEqual({ op: 'test', path: '/rev', value: 3 })
     expect(updated).toMatchObject({ rev: 4, state: 'Closed', column: 'Done' })
+  })
+
+  it('reads a linked pull request with the repo it belongs to, which may be in another project', async () => {
+    const { client, requests } = fake(() => ({ pullRequestId: 17, title: 'SSO', status: 'active', repository: { name: 'auth', project: { name: 'Core' } } }))
+    const pull = await client.pull('acme', { kind: 'pullRequest', projectId: 'p2', repoId: 'r2', name: '17' })
+    expect(requests[0]!.url).toBe('https://dev.azure.com/acme/p2/_apis/git/repositories/r2/pullrequests/17?api-version=7.1')
+    expect(pull).toEqual({ number: 17, title: 'SSO', open: true, remote: { host: 'dev.azure.com', owner: 'acme/Core', name: 'auth' } })
   })
 
   it('reads the team settings under the team path', async () => {

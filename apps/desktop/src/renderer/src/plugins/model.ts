@@ -1,8 +1,9 @@
-import { compareVersions, localize, PLUGIN_SCHEME, type GrantablePermissions, type NewSessionRequest, type SessionTicket } from '@mjolnir/plugin-sdk'
+import { compareVersions, localize, PLUGIN_SCHEME, type GrantablePermissions, type RepoRemote, type SessionTicket } from '@mjolnir/plugin-sdk'
 import type { PluginManifest, ViewContribution } from '@mjolnir/plugin-sdk/manifest'
 import type { CatalogPlugin, PluginInfo } from '../../../shared/api'
 import { FALLBACK_LOCALE, SOURCE_LOCALE } from '../../../shared/locales'
 import type { T } from '../i18n/I18nProvider'
+import type { LaunchRequest } from '../sessions/launch'
 
 export type PluginViewKey = `plugin:${string}/${string}`
 
@@ -34,13 +35,34 @@ function asTicket(data: unknown): SessionTicket | undefined {
   return { id, title, ...(url && /^https?:\/\//i.test(url) && { url }), ...(description && { description }) }
 }
 
-export function asNewSession(data: unknown): NewSessionRequest | null {
-  const message = data as { type?: unknown; repoId?: unknown; branch?: unknown; ticket?: unknown } | null
-  if (message?.type !== 'mjolnir:newSession') return null
-  const { repoId, branch } = message
-  if (typeof repoId !== 'string' || typeof branch !== 'string' || !repoId || repoId.length > MAX_ID) return null
+function asRemote(data: unknown): RepoRemote | undefined {
+  const remote = data as { host?: unknown; owner?: unknown; name?: unknown } | null
+  const host = text(remote?.host, MAX_ID)
+  const owner = text(remote?.owner, MAX_ID)
+  const name = text(remote?.name, MAX_ID)
+  return host && owner && name ? { host, owner, name } : undefined
+}
+
+export interface PluginLaunch {
+  id: number | null
+  request: LaunchRequest
+}
+
+export function asLaunch(data: unknown): PluginLaunch | null {
+  const message = data as Record<'type' | 'request' | 'repoId' | 'remote' | 'branch' | 'number' | 'ticket', unknown> | null
+  if (message?.type !== 'mjolnir:newSession' && message?.type !== 'mjolnir:review') return null
+  const id = typeof message.request === 'number' ? message.request : null
   const ticket = asTicket(message.ticket)
-  return { repoId, branch: branch.trim().slice(0, MAX_BRANCH), ...(ticket && { ticket }) }
+  const remote = asRemote(message.remote)
+  if (message.type === 'mjolnir:review') {
+    const { number } = message
+    if (!remote || typeof number !== 'number' || !Number.isSafeInteger(number) || number <= 0) return null
+    return { id, request: { kind: 'review', remote, number, ...(ticket && { ticket }) } }
+  }
+  if (typeof message.branch !== 'string') return null
+  const repoId = text(message.repoId, MAX_ID)
+  const branch = message.branch.trim().slice(0, MAX_BRANCH)
+  return { id, request: { kind: 'task', branch, ...(repoId && { repoId }), ...(remote && { remote }), ...(ticket && { ticket }) } }
 }
 
 export function pluginOrigin(pluginId: string): string {

@@ -106,7 +106,10 @@ export interface PluginContext {
 
 export type NotifyKind = 'info' | 'error'
 
-export type ShellMessage = { type: 'mjolnir:connect'; context: PluginContext } | { type: 'mjolnir:context'; context: PluginContext }
+export type ShellMessage =
+  | { type: 'mjolnir:connect'; context: PluginContext }
+  | { type: 'mjolnir:context'; context: PluginContext }
+  | { type: 'mjolnir:launched'; request: number; session: WorkspaceSession | null }
 
 export interface SessionTicket {
   id: string
@@ -115,10 +118,26 @@ export interface SessionTicket {
   description?: string
 }
 
+export interface RepoRemote {
+  host: string
+  owner: string
+  name: string
+}
+
 export interface NewSessionRequest {
-  repoId: string
+  repoId?: string
+  remote?: RepoRemote
   branch: string
   ticket?: SessionTicket
 }
 
-export type PluginMessage = { type: 'mjolnir:notify'; message: string; kind: NotifyKind } | ({ type: 'mjolnir:newSession' } & NewSessionRequest)
+export interface ReviewRequest {
+  remote: RepoRemote
+  number: number
+  ticket?: SessionTicket
+}
+
+export type PluginMessage =
+  | { type: 'mjolnir:notify'; message: string; kind: NotifyKind }
+  | ({ type: 'mjolnir:newSession'; request: number } & NewSessionRequest)
+  | ({ type: 'mjolnir:review'; request: number } & ReviewRequest)

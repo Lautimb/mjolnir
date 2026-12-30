@@ -40,6 +40,10 @@ export function parseBranchRefs(output: string, userEmail: string | null): Branc
     })
 }
 
+export function reviewBranch(pullNumber: number): string {
+  return `review/pr-${pullNumber}`
+}
+
 export function shortName(ref: BranchRef): string {
   return ref.remote ? ref.name.slice(ref.remote.length + 1) : ref.name
 }

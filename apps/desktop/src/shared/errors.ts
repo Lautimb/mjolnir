@@ -8,6 +8,8 @@ export interface AppErrorParams {
   unknownProfile: { id: string }
   promptUnsupported: { profile: string }
   worktreeMissing: { path: string }
+  reviewDiverged: { branch: string }
+  reviewUnavailable: { number: string }
   unsupportedRemote: NoParams
   unsupportedFeature: NoParams
   noAccount: { provider: string }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { CatalogPlugin, PluginInfo } from '../../../shared/api'
-import { asNewSession, catalogUpdate, pluginText, pluginViews, touch } from './model'
+import { asLaunch, catalogUpdate, pluginText, pluginViews, touch } from './model'
 
 const plugin = (overrides: Partial<PluginInfo> = {}): PluginInfo => ({
   id: 'hello',
@@ -74,27 +74,42 @@ describe('catalogUpdate', () => {
   })
 })
 
-describe('asNewSession', () => {
-  it('keeps only the repo and the branch, trimmed', () => {
-    expect(asNewSession({ type: 'mjolnir:newSession', repoId: 'r1', branch: ' feat/42-login ', extra: true })).toEqual({ repoId: 'r1', branch: 'feat/42-login' })
+describe('asLaunch', () => {
+  const remote = { host: 'dev.azure.com', owner: 'acme/web', name: 'api' }
+
+  it('keeps only the known fields of a new session, trimmed', () => {
+    expect(asLaunch({ type: 'mjolnir:newSession', request: 3, repoId: 'r1', branch: ' feat/42-login ', remote: { ...remote, extra: 1 }, extra: true })).toEqual({
+      id: 3,
+      request: { kind: 'task', repoId: 'r1', branch: 'feat/42-login', remote },
+    })
+  })
+
+  it('still attends plugins built before launches had a reply', () => {
+    expect(asLaunch({ type: 'mjolnir:newSession', repoId: 'r1', branch: 'b' })).toEqual({ id: null, request: { kind: 'task', repoId: 'r1', branch: 'b' } })
+  })
+
+  it('needs a repo and a valid number to review a pull request', () => {
+    expect(asLaunch({ type: 'mjolnir:review', request: 1, remote, number: 7 })).toEqual({ id: 1, request: { kind: 'review', remote, number: 7 } })
+    expect(asLaunch({ type: 'mjolnir:review', request: 1, remote: { host: 'dev.azure.com' }, number: 7 })).toBeNull()
+    for (const number of [0, -1, 1.5, '7']) expect(asLaunch({ type: 'mjolnir:review', request: 1, remote, number })).toBeNull()
   })
 
   it('ignores other messages and malformed requests', () => {
-    expect(asNewSession({ type: 'mjolnir:notify', message: 'x' })).toBeNull()
-    expect(asNewSession({ type: 'mjolnir:newSession', repoId: 'r1' })).toBeNull()
-    expect(asNewSession({ type: 'mjolnir:newSession', repoId: '', branch: 'b' })).toBeNull()
-    expect(asNewSession(null)).toBeNull()
+    expect(asLaunch({ type: 'mjolnir:notify', message: 'x' })).toBeNull()
+    expect(asLaunch({ type: 'mjolnir:newSession', repoId: 'r1' })).toBeNull()
+    expect(asLaunch(null)).toBeNull()
   })
 
   it('keeps a ticket with id and title, trimmed, and drops urls that are not http', () => {
-    const request = { type: 'mjolnir:newSession', repoId: 'r1', branch: 'b' }
-    expect(asNewSession({ ...request, ticket: { id: ' 42 ', title: 'Login', url: 'https://x/42', description: ' d ', extra: 1 } })).toEqual({
-      repoId: 'r1',
-      branch: 'b',
-      ticket: { id: '42', title: 'Login', url: 'https://x/42', description: 'd' },
+    const ticketOf = (ticket: unknown) => asLaunch({ type: 'mjolnir:newSession', branch: 'b', ticket })?.request.ticket
+    expect(ticketOf({ id: ' 42 ', title: 'Login', url: 'https://x/42', description: ' d ', extra: 1 })).toEqual({
+      id: '42',
+      title: 'Login',
+      url: 'https://x/42',
+      description: 'd',
     })
-    expect(asNewSession({ ...request, ticket: { id: '42', title: 'Login', url: 'javascript:alert(1)' } })?.ticket).toEqual({ id: '42', title: 'Login' })
-    expect(asNewSession({ ...request, ticket: { id: 42, title: 'Login' } })).toEqual({ repoId: 'r1', branch: 'b' })
-    expect(asNewSession({ ...request, ticket: { id: '42', title: ' ' } })).toEqual({ repoId: 'r1', branch: 'b' })
+    expect(ticketOf({ id: '42', title: 'Login', url: 'javascript:alert(1)' })).toEqual({ id: '42', title: 'Login' })
+    expect(ticketOf({ id: 42, title: 'Login' })).toBeUndefined()
+    expect(ticketOf({ id: '42', title: ' ' })).toBeUndefined()
   })
 })

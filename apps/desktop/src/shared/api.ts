@@ -213,6 +213,7 @@ export interface MjolnirApi {
     commentOnLine(repoId: string, number: number, input: LineCommentInput): Promise<PullRequestThread>
     reply(repoId: string, number: number, threadId: string, body: string): Promise<PullRequestComment>
     create(repoId: string, worktreePath: string, input: CreatePullRequestInput): Promise<PullRequestSummary>
+    openReview(repoId: string, number: number): Promise<Worktree>
     diff(repoId: string, number: number, base: string): Promise<PullRequestDiff>
     diffFile(repoId: string, from: string, to: string, change: FileChange): Promise<DiffFile>
   }

@@ -3,7 +3,7 @@ import { isSafeRef, isUuid, MAX_PROMPT, type CreatePullRequestInput, type FileCh
 import { isOriginPattern, isRepoGlob, MERGE_METHODS, type GrantablePermissions } from '@mjolnir/plugin-sdk'
 import type { SavedTabs, SpawnRequest } from '../shared/api'
 import { LOCALE_IDS } from '../shared/locales'
-import { TERMINAL_FONT_SIZE, type Settings } from '../shared/settings'
+import { LAUNCH_AGENTS, TERMINAL_FONT_SIZE, type Settings } from '../shared/settings'
 import { ZOOM_LEVELS } from '../shared/zoom'
 
 const MAX_PATH = 4096
@@ -121,6 +121,7 @@ export const settings = z.object({
   diffSideBySide: z.boolean(),
   diffTree: z.boolean(),
   hiddenPluginViews: z.array(z.string().max(300)).max(1000),
+  launchAgent: z.enum(LAUNCH_AGENTS),
 }) satisfies z.ZodType<Settings>
 
 export const settingsPatch = settings.partial().strict()
