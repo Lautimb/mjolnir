@@ -104,7 +104,7 @@ Cuenta, PRs y Boards hechos en `plugins/azure-devops`. Falta probarlo contra una
 
 ### PRs v2 **∥**
 
-- Comentarios inline: en vista unificada solo se ven los hilos del lado nuevo; en Azure el diff es contra el merge del PR, así que las líneas pueden correrse si la base también tocó el archivo. Falta resolver/reabrir hilos.
+- Comentarios inline: en vista unificada solo se ven los hilos del lado nuevo; en Azure el diff es contra el merge del PR, así que las líneas pueden correrse si la base también tocó el archivo. Borrar los comentarios propios y cambiar el estado del hilo: hecho; el estado solo en Azure DevOps, porque en GitHub requiere GraphQL.
 - Soporte para varios remotos (hoy solo `origin`).
 - "Míos" con la API de búsqueda (hoy filtra los últimos 100 PRs).
 

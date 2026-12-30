@@ -12,6 +12,7 @@ import { Loading, Note } from '../ui/EmptyState'
 import { TextArea } from '../ui/fields'
 import { Segmented } from '../ui/Segmented'
 import { Markdown } from './Markdown'
+import { DeleteComment } from './DeleteComment'
 import { useLineThreads } from './LineThreads'
 import { MergeBox } from './MergeBox'
 import { DetailBadges } from './PullBadges'
@@ -37,7 +38,7 @@ type Action = 'comment' | PullRequestReviewInput['verdict']
 
 const DETAIL = 'flex min-h-0 min-w-0 flex-col'
 
-function Comment({ comment }: { comment: Pick<PullRequestComment, 'author' | 'body' | 'createdAt'> }) {
+function Comment({ comment, onDelete }: { comment: Pick<PullRequestComment, 'author' | 'body' | 'createdAt'>; onDelete?(): Promise<void> }) {
   const ago = useRelativeTime()
   return (
     <article className="overflow-hidden rounded-md border border-line-strong">
@@ -45,6 +46,7 @@ function Comment({ comment }: { comment: Pick<PullRequestComment, 'author' | 'bo
         <Avatar url={comment.author.avatarUrl} />
         <strong className="text-fg">{comment.author.login}</strong>
         <span>{ago(new Date(comment.createdAt))}</span>
+        {onDelete && <DeleteComment onDelete={onDelete} />}
       </header>
       <Markdown className="p-3">{comment.body}</Markdown>
     </article>
@@ -112,6 +114,16 @@ export function PullRequestDetail({ repoId, number, providerName, canReview, can
     }
   }
 
+  const removeComment = async (commentId: string) => {
+    try {
+      await pulls.deleteComment(repoId, number, commentId, null)
+      setComments((current) => current.filter((comment) => comment.id !== commentId))
+      setError(null)
+    } catch (err) {
+      setError(err)
+    }
+  }
+
   if (!detail) {
     return <div className={DETAIL}>{error !== null ? <Note error>{describeError(t, error)}</Note> : <Loading>{t('launch.loadingPull')}</Loading>}</div>
   }
@@ -168,7 +180,7 @@ export function PullRequestDetail({ repoId, number, providerName, canReview, can
         <div className="flex flex-1 flex-col gap-3 overflow-y-auto px-6 py-4">
           <Comment comment={{ author: detail.author, body: detail.body || t('pulls.noDescription'), createdAt: detail.createdAt }} />
           {comments.map((comment) => (
-            <Comment key={comment.id} comment={comment} />
+            <Comment key={comment.id} comment={comment} onDelete={comment.canDelete ? () => removeComment(comment.id) : undefined} />
           ))}
           {canMerge && detail.state === 'open' && <MergeBox repoId={repoId} detail={detail} onMerged={() => reload().then(onChanged)} />}
           <form

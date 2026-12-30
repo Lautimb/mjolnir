@@ -3,6 +3,7 @@ import { ProviderRequestError } from '@mjolnir/core'
 import {
   matchRemote,
   MERGE_METHODS,
+  THREAD_STATUSES,
   type PullRequestComment,
   type PullRequestDetail,
   type PullRequestSummary,
@@ -68,6 +69,7 @@ const comment: z.ZodType<PullRequestComment> = z.object({
   body: text,
   createdAt: z.string().max(100),
   url: z.url({ protocol: /^https?$/ }),
+  canDelete: z.boolean().optional(),
 })
 
 const thread: z.ZodType<PullRequestThread> = z.object({
@@ -76,6 +78,7 @@ const thread: z.ZodType<PullRequestThread> = z.object({
   line: z.number().int().positive(),
   side: z.enum(['left', 'right']),
   comments: z.array(comment).max(1000),
+  status: z.enum(THREAD_STATUSES).optional(),
 })
 
 export function pluginProviderAdapter(pluginId: string, contribution: ProviderContribution, displayName: string, invoke: Invoke): ProviderAdapter {
@@ -125,6 +128,10 @@ export function pluginProviderAdapter(pluginId: string, contribution: ProviderCo
                 threads: (repo, number) => call('pulls.threads', z.array(thread).max(5000), [credential, repo, number]),
                 commentOnLine: (repo, number, input) => call('pulls.commentOnLine', thread, [credential, repo, number, input]),
                 reply: (repo, number, threadId, body) => call('pulls.reply', comment, [credential, repo, number, threadId, body]),
+                deleteComment: (repo, number, commentId, threadId) =>
+                  call('pulls.deleteComment', z.null(), [credential, repo, number, commentId, threadId]).then(() => undefined),
+                setThreadStatus: (repo, number, threadId, status) =>
+                  call('pulls.setThreadStatus', z.null(), [credential, repo, number, threadId, status]).then(() => undefined),
               }),
               ...(features.includes('merge') && {
                 merge: (repo, number, input) => call('pulls.merge', z.null(), [credential, repo, number, input]).then(() => undefined),

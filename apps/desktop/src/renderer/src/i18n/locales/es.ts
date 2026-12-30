@@ -272,6 +272,17 @@ export const es = {
     commenting: 'Enviando…',
     threads: {
       reply: 'Responder',
+      delete: 'Borrar comentario',
+      confirmDelete: '¿Borrar este comentario del pull request? No se puede deshacer.',
+      status: 'Estado del hilo',
+      statuses: {
+        active: 'Activo',
+        pending: 'Pendiente',
+        fixed: 'Resuelto',
+        wontFix: 'No se corregirá',
+        closed: 'Cerrado',
+        byDesign: 'Por diseño',
+      },
     },
     reviewActions: {
       approve: 'Aprobar',

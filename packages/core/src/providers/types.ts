@@ -9,6 +9,7 @@ import type {
   PullRequestReviewInput,
   PullRequestSummary,
   PullRequestThread,
+  ThreadStatus,
 } from '@mjolnir/plugin-sdk/providers'
 import type { ParsedRemote, RemoteRepo } from './remote'
 
@@ -32,6 +33,7 @@ export type {
   PullRequestSummary,
   PullRequestThread,
   ReviewDecision,
+  ThreadStatus,
 } from '@mjolnir/plugin-sdk/providers'
 
 export type AccountSource = CredentialSource
@@ -57,6 +59,8 @@ export interface PullRequestProvider {
   threads?(repo: RemoteRepo, number: number): Promise<PullRequestThread[]>
   commentOnLine?(repo: RemoteRepo, number: number, input: LineCommentInput): Promise<PullRequestThread>
   reply?(repo: RemoteRepo, number: number, threadId: string, body: string): Promise<PullRequestComment>
+  deleteComment?(repo: RemoteRepo, number: number, commentId: string, threadId: string | null): Promise<void>
+  setThreadStatus?(repo: RemoteRepo, number: number, threadId: string, status: ThreadStatus): Promise<void>
   headRefspec(number: number): string
 }
 
