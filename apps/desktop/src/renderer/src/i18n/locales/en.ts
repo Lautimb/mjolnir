@@ -168,6 +168,8 @@ export const en: Messages = {
     inline: 'Inline view',
     sideBySide: 'Side-by-side view',
     filesHeader: 'Files',
+    loadingFiles: 'Loading files…',
+    loadingFile: 'Loading file…',
     layout: 'File layout',
     asList: 'List',
     asTree: 'Folder tree',

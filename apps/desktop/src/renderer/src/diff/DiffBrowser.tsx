@@ -4,7 +4,7 @@ import type { ChangeStatus, FileChange } from '@mjolnir/core/browser'
 import type { DiffFile } from '../../../shared/api'
 import { describeError, useI18n } from '../i18n/I18nProvider'
 import { cx, eyebrow } from '../ui/cx'
-import { Note } from '../ui/EmptyState'
+import { Loading, Note } from '../ui/EmptyState'
 import { Segmented } from '../ui/Segmented'
 import { MonacoDiff, type DiffAnnotations } from './MonacoDiff'
 import { PathMenu, type PathMenuTarget, type PathRoot } from './PathMenu'
@@ -161,6 +161,7 @@ export function DiffBrowser({ files, sideBySide, tree, onTreeChange, root, reloa
         </ul>
       </div>
       <div className="relative min-h-0 min-w-0">
+        {current && content.state === 'loading' && <Loading>{t('diff.loadingFile')}</Loading>}
         {content.state === 'ready' && content.kind === 'text' && (
           <MonacoDiff
             path={content.path}

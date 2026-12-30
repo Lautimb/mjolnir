@@ -6,7 +6,7 @@ import { MAIN_COLUMN, TOOLBAR } from '../app/layout'
 import { describeError, useI18n } from '../i18n/I18nProvider'
 import type { Session } from '../sessions/model'
 import { IconButton } from '../ui/Button'
-import { EmptyState, Note } from '../ui/EmptyState'
+import { EmptyState, Loading, Note } from '../ui/EmptyState'
 import { Segmented } from '../ui/Segmented'
 import { CommitHistory } from './CommitHistory'
 import { DiffBrowser } from './DiffBrowser'
@@ -133,9 +133,11 @@ export function DiffView({ session, sideBySide, tree, onSideBySideChange, onTree
           onTreeChange={onTreeChange}
           reloadToken={reloadToken}
         />
-      ) : error === null && diff && files.length === 0 ? (
+      ) : error === null && !diff ? (
+        <Loading>{t('diff.loadingFiles')}</Loading>
+      ) : error === null && files.length === 0 ? (
         <EmptyState icon={<FileDiff size={22} />}>
-          <p>{mode === 'working' ? t('diff.emptyWorking') : t('diff.emptyBranch', { base: diff.base ?? 'HEAD' })}</p>
+          <p>{mode === 'working' ? t('diff.emptyWorking') : t('diff.emptyBranch', { base: diff?.base ?? 'HEAD' })}</p>
         </EmptyState>
       ) : (
         <DiffBrowser
