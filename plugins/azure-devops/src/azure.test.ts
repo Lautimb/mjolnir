@@ -203,6 +203,17 @@ describe('activity', () => {
     expect(found.items[0]).toMatchObject({ repo: { host: 'dev.azure.com', owner: 'acme/Web Site', name: 'api' }, url: 'https://dev.azure.com/acme/Web%20Site/_git/api/pullrequest/1' })
   })
 
+  it('names every team of the user that still has to review, leaving out the ones that voted and those of others', async () => {
+    const team = (name: string, id: string, vote = 0) => ({ id, vote, displayName: `[web]\\${name}`, isContainer: true })
+    const { provider } = fake({
+      ...account('acme'),
+      ...org('acme', [waiting(1, [team('Foodit', 'team-1'), team('PVS', 'team-2'), team('Content', 'team-3', 10), team('Backend', 'other')])]),
+      'https://dev.azure.com/acme/_apis/teams': { value: [{ id: 'team-1' }, { id: 'team-2' }, { id: 'team-3' }] },
+    })
+    const found = await provider.pulls!.activity!(credential, { follow: [] })
+    expect(found.items.map((item) => item.team)).toEqual(['Foodit, PVS'])
+  })
+
   it('reports new pulls of the followed repos only, without repeating the ones that wait for a review', async () => {
     const { provider } = fake({
       ...account('acme'),

@@ -33,6 +33,7 @@ const PAGE_SIZE = 100
 const ORG_PAGE_SIZE = 1000
 const PARALLEL_THREADS = 5
 const MAX_EXCERPT = 200
+const MAX_TEAMS = 200
 
 interface IdentityRef {
   id?: string
@@ -210,7 +211,8 @@ export function pullActivity(org: string, pull: OrgPullRequest, viewer: Viewer, 
   const waiting = pull.isDraft || voted ? [] : reviewers.filter(({ id, vote }) => vote === 0 && id && (id === viewer.id || viewer.teams.has(id)))
   const author = { actor: person(pull.createdBy), at: pull.creationDate }
   if (waiting.length) {
-    const team = waiting.some((reviewer) => reviewer.id === viewer.id) ? undefined : waiting[0]!.displayName?.split('\\').pop()
+    const teams = waiting.some((reviewer) => reviewer.id === viewer.id) ? [] : waiting.flatMap(({ displayName }) => displayName?.split('\\').pop() || [])
+    const team = teams.join(', ').slice(0, MAX_TEAMS)
     return [{ ...base, ...author, id: 'review', kind: 'review_requested', ...(team && { team }) }]
   }
   return followed.has(refKey(base.repo)) ? [{ ...base, ...author, id: 'opened', kind: 'opened' }] : []
