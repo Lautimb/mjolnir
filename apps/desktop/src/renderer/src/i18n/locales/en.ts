@@ -335,6 +335,7 @@ export const en: Messages = {
         closed: 'Closed',
         byDesign: 'By design',
       },
+      open: 'View in the code',
     },
     reviewActions: {
       approve: 'Approve',

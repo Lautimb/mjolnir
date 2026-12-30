@@ -334,6 +334,7 @@ export const es = {
         closed: 'Cerrado',
         byDesign: 'Por diseño',
       },
+      open: 'Ver en el código',
     },
     reviewActions: {
       approve: 'Aprobar',

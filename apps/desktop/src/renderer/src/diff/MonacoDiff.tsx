@@ -12,6 +12,11 @@ export interface DiffZone {
   content: ReactNode
 }
 
+export interface DiffPosition {
+  side: DiffSide
+  line: number
+}
+
 export interface DiffAnnotations {
   zones: DiffZone[]
   onLineClick?(side: DiffSide, line: number): void
@@ -23,6 +28,7 @@ interface Props {
   modified: string
   sideBySide: boolean
   annotations?: DiffAnnotations
+  reveal?: DiffPosition
 }
 
 interface ZoneHost {
@@ -43,7 +49,7 @@ function createHost(): ZoneHost {
   return { outer, inner, focused: false }
 }
 
-export function MonacoDiff({ path, original, modified, sideBySide, annotations }: Props) {
+export function MonacoDiff({ path, original, modified, sideBySide, annotations, reveal }: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
   const editorRef = useRef<monaco.editor.IStandaloneDiffEditor | null>(null)
   const annotationsRef = useRef(annotations)
@@ -126,6 +132,14 @@ export function MonacoDiff({ path, original, modified, sideBySide, annotations }
     previous?.original.dispose()
     previous?.modified.dispose()
     setModelVersion((version) => version + 1)
+    if (!reveal) return
+    const listener = editor.onDidUpdateDiff(() => {
+      listener.dispose()
+      const target = reveal.side === 'left' ? editor.getOriginalEditor() : editor.getModifiedEditor()
+      target.setPosition({ lineNumber: reveal.line, column: 1 })
+      target.revealLineInCenter(reveal.line)
+    })
+    return () => listener.dispose()
   }, [path, original, modified])
 
   useEffect(() => {
