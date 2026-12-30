@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type KeyboardEvent } from 'react'
+import { FileCode2 } from 'lucide-react'
 import type { PullRequestThread, ThreadStatus } from '@mjolnir/core/browser'
 import { THREAD_STATUSES } from '@mjolnir/plugin-sdk'
 import type { DiffAnnotations, DiffSide, DiffZone } from '../diff/MonacoDiff'
@@ -28,7 +29,15 @@ export function useLineThreads(repoId: string, number: number, headSha: string, 
     setThreads([])
     setDrafts([])
     setError(null)
-    if (enabled) pulls.threads(repoId, number).then(setThreads, setError)
+    if (!enabled) return
+    let cancelled = false
+    pulls.threads(repoId, number).then(
+      (loaded) => !cancelled && setThreads(loaded),
+      (err: unknown) => !cancelled && setError(err),
+    )
+    return () => {
+      cancelled = true
+    }
   }, [repoId, number, enabled])
 
   const create = useCallback(
@@ -78,6 +87,19 @@ export function useLineThreads(repoId: string, number: number, headSha: string, 
     [repoId, number],
   )
 
+  const card = useCallback(
+    (thread: PullRequestThread, onOpen?: () => void) => (
+      <ThreadCard
+        thread={thread}
+        onOpen={onOpen}
+        onReply={(body) => reply(thread.id, body)}
+        onDelete={(commentId) => remove(thread.id, commentId)}
+        onStatusChange={(status) => changeStatus(thread.id, status)}
+      />
+    ),
+    [reply, remove, changeStatus],
+  )
+
   const annotate = useCallback(
     (path: string): DiffAnnotations | undefined => {
       if (!enabled) return undefined
@@ -88,14 +110,7 @@ export function useLineThreads(repoId: string, number: number, headSha: string, 
             key: `thread:${thread.id}`,
             side: thread.side,
             line: thread.line,
-            content: (
-              <ThreadCard
-                thread={thread}
-                onReply={(body) => reply(thread.id, body)}
-                onDelete={(commentId) => remove(thread.id, commentId)}
-                onStatusChange={(status) => changeStatus(thread.id, status)}
-              />
-            ),
+            content: card(thread),
           })),
         ...drafts
           .filter((draft) => draft.path === path)
@@ -122,22 +137,23 @@ export function useLineThreads(repoId: string, number: number, headSha: string, 
         },
       }
     },
-    [enabled, threads, drafts, create, reply, remove, changeStatus],
+    [enabled, threads, drafts, create, card],
   )
 
   const noteCount = useCallback((path: string) => threads.filter((thread) => thread.path === path).length, [threads])
 
-  return { annotate: enabled ? annotate : undefined, noteCount, error }
+  return { threads, card, annotate: enabled ? annotate : undefined, noteCount, error }
 }
 
 interface ThreadCardProps {
   thread: PullRequestThread
+  onOpen?(): void
   onReply(body: string): Promise<void>
   onDelete(commentId: string): Promise<void>
   onStatusChange(status: ThreadStatus): Promise<void>
 }
 
-function ThreadCard({ thread, onReply, onDelete, onStatusChange }: ThreadCardProps) {
+function ThreadCard({ thread, onOpen, onReply, onDelete, onStatusChange }: ThreadCardProps) {
   const { t } = useI18n()
   const ago = useRelativeTime()
   const [replying, setReplying] = useState(false)
@@ -151,6 +167,17 @@ function ThreadCard({ thread, onReply, onDelete, onStatusChange }: ThreadCardPro
 
   return (
     <article className="overflow-hidden rounded-md border border-line-strong bg-surface">
+      {onOpen && (
+        <button
+          type="button"
+          title={t('pulls.threads.open')}
+          className="flex w-full items-center gap-2 border-b border-line px-3 py-2 text-left font-mono text-xs text-muted hover:bg-hover hover:text-fg"
+          onClick={onOpen}
+        >
+          <FileCode2 size={13} className="flex-none" />
+          <span className="truncate">{`${thread.path}:${thread.line}`}</span>
+        </button>
+      )}
       {thread.comments.map((comment) => (
         <div key={comment.id} className="border-b border-line px-3 py-2 last:border-b-0">
           <header className="mb-1 flex items-center gap-2 text-xs text-muted">

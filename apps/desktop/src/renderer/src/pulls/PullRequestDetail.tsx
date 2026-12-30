@@ -1,18 +1,17 @@
-import { useCallback, useEffect, useState } from 'react'
+import { Fragment, useCallback, useEffect, useState } from 'react'
 import { Bot, Check, ExternalLink, MessageSquareWarning } from 'lucide-react'
-import type { FileChange, PullRequestComment, PullRequestDetail as Detail, PullRequestReviewInput } from '@mjolnir/core/browser'
+import type { FileChange, PullRequestComment, PullRequestDetail as Detail, PullRequestReviewInput, PullRequestThread } from '@mjolnir/core/browser'
 import type { PullRequestDiff } from '../../../shared/api'
 import { DiffBrowser } from '../diff/DiffBrowser'
 import { Stats } from '../diff/Stats'
 import { describeError, useI18n } from '../i18n/I18nProvider'
 import { useRelativeTime } from '../i18n/useRelativeTime'
-import { Avatar } from '../ui/Avatar'
 import { Button } from '../ui/Button'
 import { Loading, Note } from '../ui/EmptyState'
 import { TextArea } from '../ui/fields'
 import { Segmented } from '../ui/Segmented'
-import { Markdown } from './Markdown'
-import { DeleteComment } from './DeleteComment'
+import { conversation } from './conversation'
+import { Comment } from './Comment'
 import { useLineThreads } from './LineThreads'
 import { MergeBox } from './MergeBox'
 import { DetailBadges } from './PullBadges'
@@ -38,21 +37,6 @@ type Action = 'comment' | PullRequestReviewInput['verdict']
 
 const DETAIL = 'flex min-h-0 min-w-0 flex-col'
 
-function Comment({ comment, onDelete }: { comment: Pick<PullRequestComment, 'author' | 'body' | 'createdAt'>; onDelete?(): Promise<void> }) {
-  const ago = useRelativeTime()
-  return (
-    <article className="overflow-hidden rounded-md border border-line-strong">
-      <header className="flex items-center gap-2 border-b border-line bg-surface px-3 py-2 text-sm text-muted">
-        <Avatar url={comment.author.avatarUrl} />
-        <strong className="text-fg">{comment.author.login}</strong>
-        <span>{ago(new Date(comment.createdAt))}</span>
-        {onDelete && <DeleteComment onDelete={onDelete} />}
-      </header>
-      <Markdown className="p-3">{comment.body}</Markdown>
-    </article>
-  )
-}
-
 export function PullRequestDetail({ repoId, number, providerName, canReview, canMerge, canComment, onChanged, onReview, sideBySide, tree, onTreeChange }: Props) {
   const { t } = useI18n()
   const ago = useRelativeTime()
@@ -61,11 +45,12 @@ export function PullRequestDetail({ repoId, number, providerName, canReview, can
   const [loadedDiff, setLoadedDiff] = useState<{ number: number; diff: PullRequestDiff } | null>(null)
   const diff = loadedDiff?.number === number ? loadedDiff.diff : null
   const [tab, setTab] = useState<Tab>('conversation')
+  const [opened, setOpened] = useState<PullRequestThread | undefined>()
   const [draft, setDraft] = useState('')
   const [sending, setSending] = useState<Action | null>(null)
   const [error, setError] = useState<unknown>(null)
   const { pulls } = window.mjolnir
-  const lines = useLineThreads(repoId, number, detail?.headSha ?? '', canComment && tab === 'files')
+  const lines = useLineThreads(repoId, number, detail?.headSha ?? '', canComment)
 
   const reload = useCallback(
     () =>
@@ -124,6 +109,11 @@ export function PullRequestDetail({ repoId, number, providerName, canReview, can
     }
   }
 
+  const openThread = (thread: PullRequestThread) => {
+    setOpened(thread)
+    setTab('files')
+  }
+
   if (!detail) {
     return <div className={DETAIL}>{error !== null ? <Note error>{describeError(t, error)}</Note> : <Loading>{t('launch.loadingPull')}</Loading>}</div>
   }
@@ -169,19 +159,30 @@ export function PullRequestDetail({ repoId, number, providerName, canReview, can
               ),
             },
           ]}
-          onChange={setTab}
+          onChange={(next) => {
+            setOpened(undefined)
+            setTab(next)
+          }}
         />
       </header>
 
       {error !== null && <Note error>{describeError(t, error)}</Note>}
-      {tab === 'files' && lines.error !== null && <Note error>{describeError(t, lines.error)}</Note>}
+      {lines.error !== null && <Note error>{describeError(t, lines.error)}</Note>}
 
       {tab === 'conversation' ? (
-        <div className="flex flex-1 flex-col gap-3 overflow-y-auto px-6 py-4">
+        <div className="flex flex-1 flex-col gap-3 overflow-y-auto px-6 py-4 *:flex-none">
           <Comment comment={{ author: detail.author, body: detail.body || t('pulls.noDescription'), createdAt: detail.createdAt }} />
-          {comments.map((comment) => (
-            <Comment key={comment.id} comment={comment} onDelete={comment.canDelete ? () => removeComment(comment.id) : undefined} />
-          ))}
+          {conversation(comments, lines.threads).map((entry) =>
+            entry.kind === 'comment' ? (
+              <Comment
+                key={`comment:${entry.comment.id}`}
+                comment={entry.comment}
+                onDelete={entry.comment.canDelete ? () => removeComment(entry.comment.id) : undefined}
+              />
+            ) : (
+              <Fragment key={`thread:${entry.thread.id}`}>{lines.card(entry.thread, () => openThread(entry.thread))}</Fragment>
+            ),
+          )}
           {canMerge && detail.state === 'open' && <MergeBox repoId={repoId} detail={detail} onMerged={() => reload().then(onChanged)} />}
           <form
             className="flex flex-col gap-2"
@@ -224,6 +225,7 @@ export function PullRequestDetail({ repoId, number, providerName, canReview, can
           loadFile={loadFile}
           annotate={lines.annotate}
           noteCount={lines.noteCount}
+          initial={opened}
         />
       ) : (
         error === null && <Loading>{t('diff.loadingFiles')}</Loading>

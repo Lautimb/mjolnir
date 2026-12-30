@@ -6,7 +6,7 @@ import { describeError, useI18n } from '../i18n/I18nProvider'
 import { cx, eyebrow } from '../ui/cx'
 import { Loading, Note } from '../ui/EmptyState'
 import { Segmented } from '../ui/Segmented'
-import { MonacoDiff, type DiffAnnotations } from './MonacoDiff'
+import { MonacoDiff, type DiffAnnotations, type DiffPosition } from './MonacoDiff'
 import { PathMenu, type PathMenuTarget, type PathRoot } from './PathMenu'
 import { Stats } from './Stats'
 import { buildTree, filesInOrder, type DirNode, type TreeNode } from './tree'
@@ -31,6 +31,7 @@ interface Props {
   loadFile(change: FileChange): Promise<DiffFile>
   annotate?(path: string): DiffAnnotations | undefined
   noteCount?(path: string): number
+  initial?: DiffPosition & { path: string }
 }
 
 function signature(file: FileChange | undefined): string {
@@ -40,9 +41,9 @@ function signature(file: FileChange | undefined): string {
 const ROW = 'mx-2 flex h-control w-[calc(100%-var(--spacing)*4)] items-center gap-2 rounded-md pr-2 text-left'
 const INDENT_PX = 12
 
-export function DiffBrowser({ files, sideBySide, tree, onTreeChange, root, reloadKey, loadFile, annotate, noteCount }: Props) {
+export function DiffBrowser({ files, sideBySide, tree, onTreeChange, root, reloadKey, loadFile, annotate, noteCount, initial }: Props) {
   const { t } = useI18n()
-  const [selected, setSelected] = useState<string | null>(null)
+  const [selected, setSelected] = useState<string | null>(initial?.path ?? null)
   const [content, setContent] = useState<Content>({ state: 'loading' })
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set())
   const [menu, setMenu] = useState<PathMenuTarget | null>(null)
@@ -169,6 +170,7 @@ export function DiffBrowser({ files, sideBySide, tree, onTreeChange, root, reloa
             modified={content.modified}
             sideBySide={sideBySide}
             annotations={annotate?.(content.path)}
+            reveal={initial?.path === content.path ? initial : undefined}
           />
         )}
         {content.state === 'ready' && content.kind === 'binary' && <Note>{t('diff.binary')}</Note>}
