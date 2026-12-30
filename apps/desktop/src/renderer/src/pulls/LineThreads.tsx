@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useState, type KeyboardEvent } from 'react'
-import type { PullRequestThread } from '@mjolnir/core/browser'
+import type { PullRequestThread, ThreadStatus } from '@mjolnir/core/browser'
+import { THREAD_STATUSES } from '@mjolnir/plugin-sdk'
 import type { DiffAnnotations, DiffSide, DiffZone } from '../diff/MonacoDiff'
 import { describeError, useI18n } from '../i18n/I18nProvider'
 import { useRelativeTime } from '../i18n/useRelativeTime'
 import { Avatar } from '../ui/Avatar'
 import { Button } from '../ui/Button'
-import { FormError, TextArea } from '../ui/fields'
+import { FormError, Select, TextArea } from '../ui/fields'
+import { DeleteComment } from './DeleteComment'
 import { Markdown } from './Markdown'
 
 interface Draft {
@@ -46,6 +48,36 @@ export function useLineThreads(repoId: string, number: number, headSha: string, 
     [repoId, number],
   )
 
+  const remove = useCallback(
+    async (threadId: string, commentId: string) => {
+      try {
+        await pulls.deleteComment(repoId, number, commentId, threadId)
+        setThreads((current) =>
+          current
+            .map((thread) => (thread.id === threadId ? { ...thread, comments: thread.comments.filter((comment) => comment.id !== commentId) } : thread))
+            .filter((thread) => thread.comments.length > 0),
+        )
+        setError(null)
+      } catch (err) {
+        setError(err)
+      }
+    },
+    [repoId, number],
+  )
+
+  const changeStatus = useCallback(
+    async (threadId: string, status: ThreadStatus) => {
+      try {
+        await pulls.setThreadStatus(repoId, number, threadId, status)
+        setThreads((current) => current.map((thread) => (thread.id === threadId ? { ...thread, status } : thread)))
+        setError(null)
+      } catch (err) {
+        setError(err)
+      }
+    },
+    [repoId, number],
+  )
+
   const annotate = useCallback(
     (path: string): DiffAnnotations | undefined => {
       if (!enabled) return undefined
@@ -56,7 +88,14 @@ export function useLineThreads(repoId: string, number: number, headSha: string, 
             key: `thread:${thread.id}`,
             side: thread.side,
             line: thread.line,
-            content: <ThreadCard thread={thread} onReply={(body) => reply(thread.id, body)} />,
+            content: (
+              <ThreadCard
+                thread={thread}
+                onReply={(body) => reply(thread.id, body)}
+                onDelete={(commentId) => remove(thread.id, commentId)}
+                onStatusChange={(status) => changeStatus(thread.id, status)}
+              />
+            ),
           })),
         ...drafts
           .filter((draft) => draft.path === path)
@@ -83,7 +122,7 @@ export function useLineThreads(repoId: string, number: number, headSha: string, 
         },
       }
     },
-    [enabled, threads, drafts, create, reply],
+    [enabled, threads, drafts, create, reply, remove, changeStatus],
   )
 
   const noteCount = useCallback((path: string) => threads.filter((thread) => thread.path === path).length, [threads])
@@ -91,10 +130,25 @@ export function useLineThreads(repoId: string, number: number, headSha: string, 
   return { annotate: enabled ? annotate : undefined, noteCount, error }
 }
 
-function ThreadCard({ thread, onReply }: { thread: PullRequestThread; onReply(body: string): Promise<void> }) {
+interface ThreadCardProps {
+  thread: PullRequestThread
+  onReply(body: string): Promise<void>
+  onDelete(commentId: string): Promise<void>
+  onStatusChange(status: ThreadStatus): Promise<void>
+}
+
+function ThreadCard({ thread, onReply, onDelete, onStatusChange }: ThreadCardProps) {
   const { t } = useI18n()
   const ago = useRelativeTime()
   const [replying, setReplying] = useState(false)
+  const [saving, setSaving] = useState(false)
+
+  const changeStatus = async (status: ThreadStatus) => {
+    setSaving(true)
+    await onStatusChange(status)
+    setSaving(false)
+  }
+
   return (
     <article className="overflow-hidden rounded-md border border-line-strong bg-surface">
       {thread.comments.map((comment) => (
@@ -103,6 +157,7 @@ function ThreadCard({ thread, onReply }: { thread: PullRequestThread; onReply(bo
             <Avatar url={comment.author.avatarUrl} small />
             <strong className="text-fg">{comment.author.login}</strong>
             <span>{ago(new Date(comment.createdAt))}</span>
+            {comment.canDelete && <DeleteComment onDelete={() => onDelete(comment.id)} />}
           </header>
           <Markdown>{comment.body}</Markdown>
         </div>
@@ -117,9 +172,26 @@ function ThreadCard({ thread, onReply }: { thread: PullRequestThread; onReply(bo
             onCancel={() => setReplying(false)}
           />
         ) : (
-          <Button variant="ghost" className="h-7 px-2 text-xs" onClick={() => setReplying(true)}>
-            {t('pulls.threads.reply')}
-          </Button>
+          <div className="flex items-center justify-between gap-2">
+            <Button variant="ghost" className="h-7 px-2 text-xs" onClick={() => setReplying(true)}>
+              {t('pulls.threads.reply')}
+            </Button>
+            {thread.status && (
+              <Select
+                aria-label={t('pulls.threads.status')}
+                title={t('pulls.threads.status')}
+                value={thread.status}
+                disabled={saving}
+                onChange={(event) => void changeStatus(event.target.value as ThreadStatus)}
+              >
+                {THREAD_STATUSES.map((status) => (
+                  <option key={status} value={status}>
+                    {t(`pulls.threads.statuses.${status}`)}
+                  </option>
+                ))}
+              </Select>
+            )}
+          </div>
         )}
       </div>
     </article>

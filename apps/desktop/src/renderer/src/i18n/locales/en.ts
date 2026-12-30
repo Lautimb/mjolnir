@@ -273,6 +273,17 @@ export const en: Messages = {
     commenting: 'Sending…',
     threads: {
       reply: 'Reply',
+      delete: 'Delete comment',
+      confirmDelete: 'Delete this comment from the pull request? This cannot be undone.',
+      status: 'Thread status',
+      statuses: {
+        active: 'Active',
+        pending: 'Pending',
+        fixed: 'Resolved',
+        wontFix: "Won't fix",
+        closed: 'Closed',
+        byDesign: 'By design',
+      },
     },
     reviewActions: {
       approve: 'Approve',

@@ -8,6 +8,7 @@ import {
   type PullRequestReviewInput,
   type PullRequestProvider,
   type RemoteRepo,
+  type ThreadStatus,
   type Worktree,
 } from '@mjolnir/core'
 import type { DiffFile, PullRequestContext, PullRequestDiff } from '../shared/api'
@@ -77,6 +78,20 @@ export class Pulls {
     return this.call(repoId, (pulls, remote) => {
       if (!pulls.reply) throw new AppError('unsupportedFeature', {})
       return pulls.reply(remote, number, threadId, body)
+    })
+  }
+
+  deleteComment(repoId: string, number: number, commentId: string, threadId: string | null) {
+    return this.call(repoId, (pulls, remote) => {
+      if (!pulls.deleteComment) throw new AppError('unsupportedFeature', {})
+      return pulls.deleteComment(remote, number, commentId, threadId)
+    })
+  }
+
+  setThreadStatus(repoId: string, number: number, threadId: string, status: ThreadStatus) {
+    return this.call(repoId, (pulls, remote) => {
+      if (!pulls.setThreadStatus) throw new AppError('unsupportedFeature', {})
+      return pulls.setThreadStatus(remote, number, threadId, status)
     })
   }
 

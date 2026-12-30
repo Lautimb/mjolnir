@@ -63,6 +63,7 @@ export interface PullRequestComment {
   body: string
   createdAt: string
   url: string
+  canDelete?: boolean
 }
 
 export const PULL_REQUEST_FEATURES = ['review', 'merge', 'inlineComments'] as const
@@ -76,12 +77,17 @@ export interface PullRequestReviewInput {
 
 export type DiffSide = 'left' | 'right'
 
+export const THREAD_STATUSES = ['active', 'pending', 'fixed', 'wontFix', 'closed', 'byDesign'] as const
+
+export type ThreadStatus = (typeof THREAD_STATUSES)[number]
+
 export interface PullRequestThread {
   id: string
   path: string
   line: number
   side: DiffSide
   comments: PullRequestComment[]
+  status?: ThreadStatus
 }
 
 export interface LineCommentInput {
@@ -136,6 +142,8 @@ export interface PullRequestService {
   threads?(credential: ProviderCredential, repo: RemoteRepo, number: number): Promise<PullRequestThread[]>
   commentOnLine?(credential: ProviderCredential, repo: RemoteRepo, number: number, input: LineCommentInput): Promise<PullRequestThread>
   reply?(credential: ProviderCredential, repo: RemoteRepo, number: number, threadId: string, body: string): Promise<PullRequestComment>
+  deleteComment?(credential: ProviderCredential, repo: RemoteRepo, number: number, commentId: string, threadId: string | null): Promise<void>
+  setThreadStatus?(credential: ProviderCredential, repo: RemoteRepo, number: number, threadId: string, status: ThreadStatus): Promise<void>
 }
 
 export interface ProviderImplementation {

@@ -19,6 +19,7 @@ import {
   type PullRequestThread,
   type RemoteRepo,
   type ReviewDecision,
+  type ThreadStatus,
 } from '@mjolnir/plugin-sdk'
 import { API_VERSION, createCall, segment, type Request } from './api'
 
@@ -70,6 +71,7 @@ export interface Thread {
   id: number
   comments: Comment[]
   isDeleted?: boolean
+  status?: string
   threadContext?: { filePath: string; rightFileStart?: FilePosition; leftFileStart?: FilePosition } | null
 }
 
@@ -145,7 +147,21 @@ export function toDetail(repo: AzureRepo, pull: GitPullRequest): PullRequestDeta
   }
 }
 
-function threadComments(repo: AzureRepo, number: number, thread: Thread): PullRequestComment[] {
+const THREAD_STATUS: Record<ThreadStatus, number> = { active: 1, fixed: 2, wontFix: 3, closed: 4, byDesign: 5, pending: 6 }
+
+const isThreadStatus = (status: string | undefined): status is ThreadStatus => status !== undefined && Object.hasOwn(THREAD_STATUS, status)
+
+const asText = (comment: Comment): Comment => ({ ...comment, commentType: 'text' })
+
+const own = (comment: PullRequestComment): PullRequestComment => ({ ...comment, canDelete: true })
+
+function positiveId(value: string | undefined, kind: string): number {
+  const id = Number(value)
+  if (!Number.isSafeInteger(id) || id <= 0) throw new HostError('invalidRequest', `invalid ${kind} id: ${value}`)
+  return id
+}
+
+function threadComments(repo: AzureRepo, number: number, thread: Thread, viewer?: string | null): PullRequestComment[] {
   return thread.comments
     .filter((comment) => comment.commentType === 'text' && !comment.isDeleted && comment.content)
     .map((comment) => ({
@@ -154,25 +170,26 @@ function threadComments(repo: AzureRepo, number: number, thread: Thread): PullRe
       body: comment.content!,
       createdAt: comment.publishedDate,
       url: `${repoUrl(repo)}/pullrequest/${number}?discussionId=${thread.id}`,
+      canDelete: !!viewer && comment.author.id === viewer,
     }))
 }
 
-export function toComments(repo: AzureRepo, number: number, threads: Thread[]): PullRequestComment[] {
+export function toComments(repo: AzureRepo, number: number, threads: Thread[], viewer?: string | null): PullRequestComment[] {
   return threads
     .filter((thread) => !thread.isDeleted && !thread.threadContext?.filePath)
-    .flatMap((thread) => threadComments(repo, number, thread))
+    .flatMap((thread) => threadComments(repo, number, thread, viewer))
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
 }
 
-export function toThreads(repo: AzureRepo, number: number, threads: Thread[]): PullRequestThread[] {
+export function toThreads(repo: AzureRepo, number: number, threads: Thread[], viewer?: string | null): PullRequestThread[] {
   return threads.flatMap((thread) => {
     const context = thread.threadContext
     const start = context?.rightFileStart ?? context?.leftFileStart
     if (thread.isDeleted || !context?.filePath || !start) return []
-    const comments = threadComments(repo, number, thread)
+    const comments = threadComments(repo, number, thread, viewer)
     if (!comments.length) return []
     const side: DiffSide = context.rightFileStart ? 'right' : 'left'
-    return [{ id: String(thread.id), path: context.filePath.replace(/^\//, ''), line: start.line, side, comments }]
+    return [{ id: String(thread.id), path: context.filePath.replace(/^\//, ''), line: start.line, side, comments, ...(isThreadStatus(thread.status) && { status: thread.status }) }]
   })
 }
 
@@ -204,6 +221,14 @@ export function createAzureProvider(request: Request): ProviderImplementation {
       users.set(key, id)
     }
     return id
+  }
+
+  const viewer = (credential: ProviderCredential, repo: AzureRepo) => me(credential, repo).catch(() => null)
+
+  const loadThreads = async (credential: ProviderCredential, repo: AzureRepo, number: number) => {
+    const url = apiUrl(repo, `pullRequests/${number}/threads`)
+    const [data, viewerId] = await Promise.all([call<{ value: Thread[] }>(credential, 'GET', url), viewer(credential, repo)])
+    return [data.value, viewerId] as const
   }
 
   const postThread = (credential: ProviderCredential, repo: AzureRepo, number: number, body: string) =>
@@ -245,15 +270,14 @@ export function createAzureProvider(request: Request): ProviderImplementation {
       },
       async comments(credential, remote, number) {
         const repo = azureRepo(remote)
-        const data = await call<{ value: Thread[] }>(credential, 'GET', apiUrl(repo, `pullRequests/${number}/threads`))
-        return toComments(repo, number, data.value)
+        return toComments(repo, number, ...(await loadThreads(credential, repo, number)))
       },
       async comment(credential, remote, number, body) {
         const repo = azureRepo(remote)
         const thread = await postThread(credential, repo, number, body)
-        const [comment] = toComments(repo, number, [{ ...thread, comments: thread.comments.map((entry) => ({ ...entry, commentType: 'text' })) }])
+        const [comment] = toComments(repo, number, [{ ...thread, comments: thread.comments.map(asText) }])
         if (!comment) throw new HostError('requestFailed', 'Azure DevOps did not return the comment')
-        return comment
+        return own(comment)
       },
       async create(credential, remote, input: CreatePullRequestInput) {
         const repo = azureRepo(remote)
@@ -274,8 +298,7 @@ export function createAzureProvider(request: Request): ProviderImplementation {
       },
       async threads(credential, remote, number) {
         const repo = azureRepo(remote)
-        const data = await call<{ value: Thread[] }>(credential, 'GET', apiUrl(repo, `pullRequests/${number}/threads`))
-        return toThreads(repo, number, data.value)
+        return toThreads(repo, number, ...(await loadThreads(credential, repo, number)))
       },
       async commentOnLine(credential, remote, number, { path, line, side, body }: LineCommentInput) {
         const repo = azureRepo(remote)
@@ -286,21 +309,29 @@ export function createAzureProvider(request: Request): ProviderImplementation {
           status: 1,
           threadContext: { filePath: `/${path}`, ...range },
         })
-        const comments = threadComments(repo, number, { ...thread, comments: thread.comments.map((entry) => ({ ...entry, commentType: 'text' })) })
-        return { id: String(thread.id), path, line, side, comments }
+        const comments = threadComments(repo, number, { ...thread, comments: thread.comments.map(asText) })
+        return { id: String(thread.id), path, line, side, comments: comments.map(own), status: 'active' }
       },
       async reply(credential, remote, number, threadId, body) {
         const repo = azureRepo(remote)
-        const id = Number(threadId)
-        if (!Number.isSafeInteger(id) || id <= 0) throw new HostError('invalidRequest', `invalid thread id: ${threadId}`)
+        const id = positiveId(threadId, 'thread')
         const created = await call<Comment>(credential, 'POST', apiUrl(repo, `pullRequests/${number}/threads/${id}/comments`), {
           parentCommentId: 1,
           content: body,
           commentType: 1,
         })
-        const [reply] = threadComments(repo, number, { id, comments: [{ ...created, commentType: 'text' }] })
+        const [reply] = threadComments(repo, number, { id, comments: [asText(created)] })
         if (!reply) throw new HostError('requestFailed', 'Azure DevOps did not return the reply')
-        return reply
+        return own(reply)
+      },
+      async deleteComment(credential, remote, number, commentId) {
+        const [thread, comment] = commentId.split('/')
+        const path = `pullRequests/${number}/threads/${positiveId(thread, 'thread')}/comments/${positiveId(comment, 'comment')}`
+        await call(credential, 'DELETE', apiUrl(azureRepo(remote), path))
+      },
+      async setThreadStatus(credential, remote, number, threadId, status) {
+        const path = `pullRequests/${number}/threads/${positiveId(threadId, 'thread')}`
+        await call(credential, 'PATCH', apiUrl(azureRepo(remote), path), { status: THREAD_STATUS[status] })
       },
       async merge(credential, remote, number, { method, sha, deleteBranch }: PullRequestMergeInput) {
         const repo = azureRepo(remote)

@@ -135,6 +135,27 @@ describe('line threads', () => {
     ])
   })
 
+  it('exposes the status and lets only the author delete a comment', () => {
+    const mine = { ...comment, author: { id: 'me-1' } }
+    const [thread] = toThreads(repo, 7, [{ ...threads[1]!, status: 'wontFix', comments: [comment, { ...mine, id: 2 }] }], 'me-1')
+    expect(thread).toMatchObject({ status: 'wontFix', comments: [{ canDelete: false }, { canDelete: true }] })
+    expect(toThreads(repo, 7, [{ ...threads[1]!, status: 'unknown' }])[0]).not.toHaveProperty('status')
+  })
+
+  it('deletes a comment of a thread and changes the thread status', async () => {
+    const { provider, requests } = fake({
+      [`${API}pullRequests/7/threads/5/comments/2`]: null,
+      [`${API}pullRequests/7/threads/5`]: { id: 5, comments: [] },
+    })
+    await provider.pulls!.deleteComment!(credential, remote, 7, '5/2', '5')
+    await provider.pulls!.setThreadStatus!(credential, remote, 7, '5', 'fixed')
+    expect(requests.map((req) => [req.method, req.url.split('?')[0]!.replace(API, ''), req.body && JSON.parse(req.body.data)])).toEqual([
+      ['DELETE', 'pullRequests/7/threads/5/comments/2', undefined],
+      ['PATCH', 'pullRequests/7/threads/5', { status: 2 }],
+    ])
+    await expect(provider.pulls!.deleteComment!(credential, remote, 7, '5/../1', '5')).rejects.toThrow('invalid comment id')
+  })
+
   it('creates a thread on a line and replies under its first comment', async () => {
     const { provider, requests } = fake({
       [`${API}pullRequests/7/threads/5/comments`]: { ...comment, id: 2, commentType: 1 },

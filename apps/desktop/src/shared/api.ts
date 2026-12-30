@@ -21,6 +21,7 @@ import type {
   RemoteRepo,
   Repo,
   TerminalProfile,
+  ThreadStatus,
   Worktree,
 } from '@mjolnir/core/browser'
 import type { GrantablePermissions } from '@mjolnir/plugin-sdk'
@@ -212,6 +213,8 @@ export interface MjolnirApi {
     threads(repoId: string, number: number): Promise<PullRequestThread[]>
     commentOnLine(repoId: string, number: number, input: LineCommentInput): Promise<PullRequestThread>
     reply(repoId: string, number: number, threadId: string, body: string): Promise<PullRequestComment>
+    deleteComment(repoId: string, number: number, commentId: string, threadId: string | null): Promise<void>
+    setThreadStatus(repoId: string, number: number, threadId: string, status: ThreadStatus): Promise<void>
     create(repoId: string, worktreePath: string, input: CreatePullRequestInput): Promise<PullRequestSummary>
     openReview(repoId: string, number: number): Promise<Worktree>
     diff(repoId: string, number: number, base: string): Promise<PullRequestDiff>

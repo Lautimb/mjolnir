@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { isSafeRef, isUuid, MAX_PROMPT, type CreatePullRequestInput, type FileChange, type LineCommentInput, type Host, type PullRequestMergeInput, type PullRequestQuery, type PullRequestReviewInput } from '@mjolnir/core'
-import { isOriginPattern, isRepoGlob, MERGE_METHODS, type GrantablePermissions } from '@mjolnir/plugin-sdk'
+import { isOriginPattern, isRepoGlob, MERGE_METHODS, THREAD_STATUSES, type GrantablePermissions } from '@mjolnir/plugin-sdk'
 import type { SavedTabs, SpawnRequest } from '../shared/api'
 import { LOCALE_IDS } from '../shared/locales'
 import { LAUNCH_AGENTS, TERMINAL_FONT_SIZE, type Settings } from '../shared/settings'
@@ -53,6 +53,10 @@ export const createPullRequest: z.ZodType<CreatePullRequestInput> = z.object({
 export const comment = z.string().trim().min(1).max(65_536)
 
 export const threadId = z.string().regex(/^\d{1,20}$/)
+
+export const commentId = z.string().regex(/^\d{1,20}(\/\d{1,20})?$/)
+
+export const threadStatus = z.enum(THREAD_STATUSES)
 
 export const lineCommentInput: z.ZodType<LineCommentInput> = z
   .object({

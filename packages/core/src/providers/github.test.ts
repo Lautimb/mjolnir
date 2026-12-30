@@ -171,6 +171,25 @@ describe('createGitHubClient', () => {
     await expect(client.reply(repo, 7, '../../x', 'done')).rejects.toThrow(RangeError)
   })
 
+  it('keeps the replies of a deleted root and marks only the comments of the viewer as deletable', () => {
+    const base = { user: { login: 'ana' }, body: 'x', created_at: 't', html_url: 'u', path: 'src/a.ts', line: 12, side: 'RIGHT' as const, in_reply_to_id: 1 }
+    const [thread] = toThreads([{ ...base, id: 2 }, { ...base, id: 3, user: { login: 'bob' } }], 'ana')
+    expect(thread).toMatchObject({ id: '1', comments: [{ id: '2', canDelete: true }, { id: '3', canDelete: false }] })
+  })
+
+  it('deletes conversation and line comments from their own endpoints', async () => {
+    const calls: string[] = []
+    const fetch = async (url: string | URL | Request, init?: RequestInit) => {
+      calls.push(`${init?.method} ${String(url).replace('https://api.github.com/repos/Lautimb/mjolnir', '')}`)
+      return new Response(null, { status: 204 })
+    }
+    const client = createGitHubClient({ token: 't', fetch })
+    await client.deleteComment(repo, 7, '5', null)
+    await client.deleteComment(repo, 7, '6', '1')
+    expect(calls).toEqual(['DELETE /issues/comments/5', 'DELETE /pulls/comments/6'])
+    await expect(client.deleteComment(repo, 7, '../x', null)).rejects.toThrow(RangeError)
+  })
+
   it('sends only the known fields when creating a pull request', async () => {
     const { fetch, calls } = fakeFetch({ '/repos/Lautimb/mjolnir/pulls': pull() })
     const input = { head: 'feat/x', base: 'main', title: 'T', body: 'B', draft: false, maintainer_can_modify: false }
