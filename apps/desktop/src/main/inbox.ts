@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import type { Account, AccountActivity, PullActivity, RepoRef } from '@mjolnir/core'
 import { ACTIVITY_KINDS } from '@mjolnir/plugin-sdk'
-import { modeFor, REPO_MODES, repoKey, type DefaultMode, type InboxItem, type InboxRules, type InboxState, type RepoMode } from '../shared/inbox'
+import { repoKey, type InboxItem, type InboxPreview, type InboxState } from '../shared/inbox'
 import type { Accounts } from './accounts'
 import { readJson, writeJsonAtomic } from './json-file'
 
@@ -16,8 +16,8 @@ const MAX_DONE = 200
 const repoRef = z.object({ host: z.string(), owner: z.string(), name: z.string() })
 
 const stored = z.object({
-  accounts: z.record(z.string(), z.object({ seen: z.array(z.string()), checkedAt: z.number() })),
-  rules: z.object({ fallback: z.enum(['mine', 'none']), repos: z.array(z.object({ repo: repoRef, mode: z.enum(REPO_MODES) })) }),
+  accounts: z.record(z.string(), z.object({ seen: z.array(z.string()), checkedAt: z.number(), repos: z.array(z.string()).optional() })),
+  rules: z.object({ followed: z.array(repoRef) }).catch({ followed: [] }),
   items: z.array(
     z.object({
       id: z.string(),
@@ -34,6 +34,7 @@ const stored = z.object({
       receivedAt: z.number(),
       read: z.boolean(),
       pending: z.boolean(),
+      dismissed: z.boolean().optional(),
     }),
   ),
 })
@@ -41,6 +42,7 @@ const stored = z.object({
 export interface Checkpoint {
   seen: string[]
   checkedAt: number
+  repos?: string[]
 }
 
 const accountKey = (account: Account) => `${account.provider}:${account.host}:${account.login}`
@@ -49,17 +51,12 @@ const pullKey = ({ repo, number }: Pick<PullActivity, 'repo' | 'number'>) => `${
 
 const activityKey = (entry: PullActivity) => `${pullKey(entry)}/${entry.id}`
 
-function wanted(rules: InboxRules, { kind, repo }: Pick<PullActivity, 'kind' | 'repo'>): boolean {
-  const mode = modeFor(rules, repo)
-  return mode === 'all' || (mode === 'mine' && kind !== 'opened')
-}
-
 export function mergeActivity(
   items: InboxItem[],
   account: string,
   found: AccountActivity,
   previous: Checkpoint | undefined,
-  rules: InboxRules,
+  followed: ReadonlySet<string>,
   now: number,
 ): { items: InboxItem[]; arrived: InboxItem[]; checkpoint: Checkpoint } {
   const seen = new Set(previous?.seen)
@@ -70,6 +67,7 @@ export function mergeActivity(
   let kept = items.flatMap((item): InboxItem[] => {
     if (item.account !== account || item.kind !== 'review_requested') return [item]
     const review = reviews.get(pullKey(item))
+    if (!review && found.complete && item.dismissed) return []
     if (!review) return [found.complete && item.pending ? { ...item, pending: false, read: true } : item]
     return item.pending ? [{ ...item, title: review.title, team: review.team }] : []
   })
@@ -78,8 +76,10 @@ export function mergeActivity(
   const arrived: InboxItem[] = []
   const quiet: InboxItem[] = []
   for (const entry of found.items) {
-    if (!wanted(rules, entry)) continue
-    const fresh = previous !== undefined && !seen.has(activityKey(entry)) && !isOld(entry)
+    if (!followed.has(repoKey(entry.repo))) continue
+    const reviewed = entry.kind === 'opened' && seen.has(`${pullKey(entry)}/review`)
+    const known = previous !== undefined && (previous.repos?.includes(repoKey(entry.repo)) ?? true)
+    const fresh = known && !reviewed && !seen.has(activityKey(entry)) && !isOld(entry)
     const missing = entry.kind === 'review_requested' && !listed.has(pullKey(entry))
     if (entry.kind === 'review_requested' ? !missing : !fresh) continue
     const { id: _id, at: _at, ...rest } = entry
@@ -123,7 +123,7 @@ export interface InboxEvents {
 
 export class Inbox {
   private items: InboxItem[]
-  private rules: InboxRules
+  private followed: RepoRef[]
   private checkpoints: Record<string, Checkpoint>
   private checkedAt: number | null = null
   private running: Promise<void> | null = null
@@ -135,10 +135,10 @@ export class Inbox {
     private readonly events: InboxEvents,
   ) {
     const saved = stored.safeParse(readJson(file)).data
-    this.items = saved?.items ?? []
-    this.rules = saved?.rules ?? { fallback: 'mine', repos: [] }
+    this.followed = saved?.rules.followed ?? []
+    this.items = (saved?.items ?? []).filter((item) => this.followedKeys().has(repoKey(item.repo)))
     this.checkpoints = saved?.accounts ?? {}
-    this.save = () => writeJsonAtomic(file, { accounts: this.checkpoints, rules: this.rules, items: this.items })
+    this.save = () => writeJsonAtomic(file, { accounts: this.checkpoints, rules: { followed: this.followed }, items: this.items })
   }
 
   private readonly save: () => void
@@ -151,8 +151,8 @@ export class Inbox {
   state(): InboxState {
     const { supported, outdated } = this.sources()
     return {
-      items: this.items,
-      rules: this.rules,
+      items: this.items.filter((item) => !item.dismissed),
+      followed: this.followed,
       checkedAt: this.checkedAt,
       checking: this.running !== null,
       sources: supported.map(({ name }) => name),
@@ -177,6 +177,24 @@ export class Inbox {
     this.publish()
   }
 
+  dismiss(id: string): void {
+    this.items = this.items.flatMap((item) => (item.id !== id ? [item] : item.pending ? [{ ...item, read: true, dismissed: true }] : []))
+    this.save()
+    this.publish()
+  }
+
+  async preview(id: string): Promise<InboxPreview | null> {
+    const item = this.items.find((candidate) => candidate.id === id)
+    const account = item && this.accounts.list().find((candidate) => accountKey(candidate) === item.account)
+    if (!account) return null
+    const { number } = item
+    const remote = { ...item.repo, provider: account.provider }
+    return this.accounts.use(account.provider, account.host, async (pulls) => {
+      const [detail, comments, threads] = await Promise.all([pulls.get(remote, number), pulls.comments(remote, number), pulls.threads?.(remote, number) ?? []])
+      return { detail, comments, threads }
+    })
+  }
+
   async repos(): Promise<RepoRef[]> {
     const { supported } = this.sources()
     const results = await Promise.allSettled(supported.map(({ account }) => this.accounts.use(account.provider, account.host, async (pulls) => pulls.repos!())))
@@ -185,21 +203,17 @@ export class Inbox {
     return results.flatMap((result) => (result.status === 'fulfilled' ? result.value : []))
   }
 
-  setFallback(fallback: DefaultMode): void {
-    this.changeRules({ ...this.rules, fallback })
-  }
-
-  setRepoMode(repo: RepoRef, mode: RepoMode | null): void {
-    const others = this.rules.repos.filter((rule) => repoKey(rule.repo) !== repoKey(repo))
-    this.changeRules({ ...this.rules, repos: mode ? [...others, { repo, mode }] : others })
-  }
-
-  private changeRules(rules: InboxRules): void {
-    this.rules = rules
-    this.items = this.items.filter((item) => wanted(rules, item))
+  follow(repo: RepoRef, followed: boolean): void {
+    const others = this.followed.filter((other) => repoKey(other) !== repoKey(repo))
+    this.followed = followed ? [...others, repo] : others
+    this.items = this.items.filter((item) => this.followedKeys().has(repoKey(item.repo)))
     this.save()
     this.publish()
     void (this.running ?? Promise.resolve()).then(() => this.check())
+  }
+
+  private followedKeys(): ReadonlySet<string> {
+    return new Set(this.followed.map(repoKey))
   }
 
   private publish(): void {
@@ -219,15 +233,21 @@ export class Inbox {
   }
 
   private async run(force: boolean): Promise<void> {
-    const due = this.sources().supported.filter(({ key }) => force || (this.failing.get(key)?.retryAt ?? 0) <= Date.now())
-    const followed = this.rules.repos.filter((rule) => rule.mode === 'all').map((rule) => rule.repo)
+    const followedIn = (host: string) => this.followed.filter((repo) => repo.host === host)
+    const { supported } = this.sources()
+    for (const { account, key } of supported) {
+      if (followedIn(account.host).length) continue
+      delete this.checkpoints[key]
+      this.failing.delete(key)
+    }
+    const due = supported.filter(({ account, key }) => followedIn(account.host).length > 0 && (force || (this.failing.get(key)?.retryAt ?? 0) <= Date.now()))
     const results = await Promise.all(
       due.map(async ({ account, key }) => {
         try {
-          const follow = followed.filter((repo) => repo.host === account.host)
+          const follow = followedIn(account.host)
           const found = await this.accounts.use(account.provider, account.host, async (pulls) => pulls.activity!({ follow }))
           this.failing.delete(key)
-          return { key, found }
+          return { key, found, repos: follow.map(repoKey) }
         } catch {
           const attempts = (this.failing.get(key)?.attempts ?? 0) + 1
           this.failing.set(key, { attempts, retryAt: Date.now() + Math.min(INBOX_INTERVAL_MS * 2 ** (attempts - 1), MAX_BACKOFF_MS) })
@@ -243,10 +263,10 @@ export class Inbox {
     const arrived: InboxItem[] = []
     for (const result of results) {
       if (!result || !connected.has(result.key)) continue
-      const merged = mergeActivity(items, result.key, result.found, this.checkpoints[result.key], this.rules, now)
+      const merged = mergeActivity(items, result.key, result.found, this.checkpoints[result.key], this.followedKeys(), now)
       items = merged.items
       arrived.push(...merged.arrived)
-      this.checkpoints[result.key] = merged.checkpoint
+      this.checkpoints[result.key] = { ...merged.checkpoint, repos: result.repos }
       this.checkedAt = now
     }
     this.items = pruneInbox(items, now)

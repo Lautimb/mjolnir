@@ -27,7 +27,7 @@ import type {
 } from '@mjolnir/core/browser'
 import type { GrantablePermissions } from '@mjolnir/plugin-sdk'
 import type { PluginManifest } from '@mjolnir/plugin-sdk/manifest'
-import type { DefaultMode, InboxItem, InboxState, RepoMode } from './inbox'
+import type { InboxItem, InboxPreview, InboxState } from './inbox'
 import type { PluginPortRole } from './plugins'
 import type { Settings } from './settings'
 import type { UpdateState } from './updates'
@@ -209,9 +209,10 @@ export interface MjolnirApi {
     state(): Promise<InboxState>
     check(): void
     markRead(id: string | null): void
+    dismiss(id: string): void
     repos(): Promise<RepoRef[]>
-    setFallback(mode: DefaultMode): void
-    setRepoMode(repo: RepoRef, mode: RepoMode | null): void
+    follow(repo: RepoRef, followed: boolean): void
+    preview(id: string): Promise<InboxPreview | null>
     onChange(listener: (state: InboxState) => void): () => void
     onArrived(listener: (items: InboxItem[]) => void): () => void
   }
