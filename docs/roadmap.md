@@ -105,6 +105,7 @@ Cuenta, PRs y Boards hechos en `plugins/azure-devops`. Falta probarlo contra una
 ### PRs v2 **∥**
 
 - Comentarios inline: en vista unificada solo se ven los hilos del lado nuevo; en Azure el diff es contra el merge del PR, así que las líneas pueden correrse si la base también tocó el archivo. Borrar los comentarios propios y cambiar el estado del hilo: hecho; el estado solo en Azure DevOps, porque en GitHub requiere GraphQL.
+- Notificaciones: hecho. Cada 3 minutos se consultan todas las cuentas conectadas: pedidos de review (directos o a un equipo), aprobaciones, cambios pedidos y comentarios en los PRs propios (sin bots), y PRs nuevos de los repos que se elijan. Las reglas por repo (lo mío / todo / nada) y el historial se guardan en `inbox.json`. Pendiente: respuestas a comentarios propios en PRs ajenos y avisar con la ventana cerrada (bandeja).
 - Soporte para varios remotos (hoy solo `origin`).
 - "Míos" con la API de búsqueda (hoy filtra los últimos 100 PRs).
 

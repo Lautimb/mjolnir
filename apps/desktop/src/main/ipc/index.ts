@@ -1,6 +1,7 @@
 import type { Accounts } from '../accounts'
 import type { AgentStatusFiles } from '../agent-status'
 import type { Environment } from '../environment'
+import type { Inbox } from '../inbox'
 import type { PluginCatalog } from '../plugins/catalog'
 import type { PluginPorts } from '../plugins/ports'
 import type { PluginRegistry } from '../plugins/registry'
@@ -11,6 +12,7 @@ import type { Updater } from '../updater'
 import type { MainWindow } from '../window'
 import type { Workspace } from '../workspace'
 import { registerAccountsIpc } from './accounts'
+import { registerInboxIpc } from './inbox'
 import { registerPluginsIpc } from './plugins'
 import { registerPullsIpc } from './pulls'
 import { registerTerminalsIpc } from './terminals'
@@ -25,6 +27,7 @@ export interface Services {
   workspace: Workspace
   accounts: Accounts
   pulls: Pulls
+  inbox: Inbox
   terminals: PtyManager
   agentStatus: AgentStatusFiles
   plugins: PluginRegistry
@@ -39,6 +42,7 @@ export function registerIpc(services: Services): void {
   registerTerminalsIpc(services)
   registerAccountsIpc(services)
   registerPullsIpc(services)
+  registerInboxIpc(services)
   registerPluginsIpc(services)
   registerUpdatesIpc(services)
 }

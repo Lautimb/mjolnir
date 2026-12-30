@@ -66,7 +66,7 @@ export interface PullRequestComment {
   canDelete?: boolean
 }
 
-export const PULL_REQUEST_FEATURES = ['review', 'merge', 'inlineComments'] as const
+export const PULL_REQUEST_FEATURES = ['review', 'merge', 'inlineComments', 'activity'] as const
 
 export type PullRequestFeature = (typeof PULL_REQUEST_FEATURES)[number]
 
@@ -116,6 +116,37 @@ export interface CreatePullRequestInput {
   draft: boolean
 }
 
+export type RepoRef = Omit<RemoteRepo, 'provider'>
+
+export const ACTIVITY_KINDS = ['review_requested', 'approved', 'changes_requested', 'comment', 'opened'] as const
+
+export type ActivityKind = (typeof ACTIVITY_KINDS)[number]
+
+export interface PullActivity {
+  /** Stable and unique within the pull request, so the same activity is only reported once. */
+  id: string
+  kind: ActivityKind
+  repo: RepoRef
+  number: number
+  title: string
+  url: string
+  actor: Person
+  at: string | null
+  team?: string
+  excerpt?: string
+}
+
+export interface ActivityQuery {
+  /** Repos whose new pull requests are reported even when they do not involve the user. */
+  follow: RepoRef[]
+}
+
+export interface AccountActivity {
+  items: PullActivity[]
+  /** False when something could not be read, so that what is missing is not taken as finished. */
+  complete: boolean
+}
+
 export type CredentialSource = 'cli' | 'oauth' | 'token'
 
 export interface ProviderCredential {
@@ -144,6 +175,8 @@ export interface PullRequestService {
   reply?(credential: ProviderCredential, repo: RemoteRepo, number: number, threadId: string, body: string): Promise<PullRequestComment>
   deleteComment?(credential: ProviderCredential, repo: RemoteRepo, number: number, commentId: string, threadId: string | null): Promise<void>
   setThreadStatus?(credential: ProviderCredential, repo: RemoteRepo, number: number, threadId: string, status: ThreadStatus): Promise<void>
+  activity?(credential: ProviderCredential, query: ActivityQuery): Promise<AccountActivity>
+  repos?(credential: ProviderCredential): Promise<RepoRef[]>
 }
 
 export interface ProviderImplementation {

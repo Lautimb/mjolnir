@@ -1,9 +1,12 @@
 import { z } from 'zod'
 import { ProviderRequestError } from '@mjolnir/core'
 import {
+  ACTIVITY_KINDS,
   matchRemote,
   MERGE_METHODS,
   THREAD_STATUSES,
+  type AccountActivity,
+  type RepoRef,
   type PullRequestComment,
   type PullRequestDetail,
   type PullRequestSummary,
@@ -81,6 +84,28 @@ const thread: z.ZodType<PullRequestThread> = z.object({
   status: z.enum(THREAD_STATUSES).optional(),
 })
 
+const repoRef: z.ZodType<RepoRef> = z.object({ host: z.string().min(1).max(200), owner: z.string().min(1).max(500), name: z.string().min(1).max(200) })
+
+const activity: z.ZodType<AccountActivity> = z.object({
+  items: z
+    .array(
+      z.object({
+        id: z.string().min(1).max(200),
+        kind: z.enum(ACTIVITY_KINDS),
+        repo: repoRef,
+        number: z.number().int().positive(),
+        title: text,
+        url: z.url({ protocol: /^https?$/ }),
+        actor: person,
+        at: z.string().max(100).nullable(),
+        team: z.string().max(500).optional(),
+        excerpt: z.string().max(500).optional(),
+      }),
+    )
+    .max(10_000),
+  complete: z.boolean(),
+})
+
 export function pluginProviderAdapter(pluginId: string, contribution: ProviderContribution, displayName: string, invoke: Invoke): ProviderAdapter {
   const id = pluginProviderId(pluginId, contribution.id)
 
@@ -132,6 +157,10 @@ export function pluginProviderAdapter(pluginId: string, contribution: ProviderCo
                   call('pulls.deleteComment', z.null(), [credential, repo, number, commentId, threadId]).then(() => undefined),
                 setThreadStatus: (repo, number, threadId, status) =>
                   call('pulls.setThreadStatus', z.null(), [credential, repo, number, threadId, status]).then(() => undefined),
+              }),
+              ...(features.includes('activity') && {
+                activity: (query) => call('pulls.activity', activity, [credential, query]),
+                repos: () => call('pulls.repos', z.array(repoRef).max(10_000), [credential]),
               }),
               ...(features.includes('merge') && {
                 merge: (repo, number, input) => call('pulls.merge', z.null(), [credential, repo, number, input]).then(() => undefined),

@@ -1,10 +1,10 @@
 import type { ReactNode } from 'react'
-import { GitCompare, GitPullRequest, Layers, Puzzle, Settings } from 'lucide-react'
+import { Bell, GitCompare, GitPullRequest, Layers, Puzzle, Settings } from 'lucide-react'
 import { useI18n } from '../i18n/I18nProvider'
 import type { PluginViewKey } from '../plugins/model'
 import { cx } from '../ui/cx'
 
-export type View = 'sessions' | 'diff' | 'pulls' | 'settings' | 'plugins' | PluginViewKey
+export type View = 'sessions' | 'diff' | 'pulls' | 'inbox' | 'settings' | 'plugins' | PluginViewKey
 
 export interface RailPluginView {
   key: PluginViewKey
@@ -13,6 +13,17 @@ export interface RailPluginView {
 }
 
 const MAX_BADGE = 99
+
+function CountBadge({ count, label }: { count: number; label: string }) {
+  return (
+    <span
+      aria-label={label}
+      className="pointer-events-none absolute top-[3px] right-px h-4 min-w-4 rounded-full bg-accent px-1 text-center text-2xs font-bold text-on-accent tabular-nums shadow-[0_0_0_2px_var(--color-surface)]"
+    >
+      {count > MAX_BADGE ? `${MAX_BADGE}+` : count}
+    </span>
+  )
+}
 
 interface ItemProps {
   title: string
@@ -48,12 +59,13 @@ function PluginIcon({ url }: { url: string | null }) {
 interface Props {
   view: View
   changes: number | null
+  unread: number
   pluginViews: RailPluginView[]
   pendingUpdate: string | null
   onChange(view: View): void
 }
 
-export function Rail({ view, changes, pluginViews, pendingUpdate, onChange }: Props) {
+export function Rail({ view, changes, unread, pluginViews, pendingUpdate, onChange }: Props) {
   const { t } = useI18n()
   const toggle = (target: View) => onChange(view === target ? 'sessions' : target)
 
@@ -71,17 +83,18 @@ export function Rail({ view, changes, pluginViews, pendingUpdate, onChange }: Pr
         onClick={() => toggle('diff')}
       >
         <GitCompare size={18} />
-        {!!changes && (
-          <span
-            aria-label={t('statusBar.changedFiles', { count: changes })}
-            className="pointer-events-none absolute top-[3px] right-px h-4 min-w-4 rounded-full bg-accent px-1 text-center text-2xs font-bold text-on-accent tabular-nums shadow-[0_0_0_2px_var(--color-surface)]"
-          >
-            {changes > MAX_BADGE ? `${MAX_BADGE}+` : changes}
-          </span>
-        )}
+        {!!changes && <CountBadge count={changes} label={t('statusBar.changedFiles', { count: changes })} />}
       </RailItem>
       <RailItem title={t('rail.pullRequests')} active={view === 'pulls'} onClick={() => toggle('pulls')}>
         <GitPullRequest size={18} />
+      </RailItem>
+      <RailItem
+        title={unread ? `${t('rail.inbox')} · ${t('inbox.unreadCount', { count: unread })}` : t('rail.inbox')}
+        active={view === 'inbox'}
+        onClick={() => toggle('inbox')}
+      >
+        <Bell size={18} />
+        {unread > 0 && <CountBadge count={unread} label={t('inbox.unreadCount', { count: unread })} />}
       </RailItem>
       <div className="flex min-h-0 flex-1 flex-col items-center gap-1 self-stretch overflow-y-auto [scrollbar-width:none]">
         {!!pluginViews.length && <div className="my-1 h-px w-6 flex-none bg-line-strong" />}

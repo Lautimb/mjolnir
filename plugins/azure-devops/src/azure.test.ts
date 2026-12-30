@@ -169,6 +169,71 @@ describe('line threads', () => {
   })
 })
 
+describe('activity', () => {
+  const VSSPS = 'https://app.vssps.visualstudio.com/_apis'
+  const base = { ...pull, isDraft: false, createdBy: { id: 'bob', uniqueName: 'bob@acme.io' }, repository: { name: 'api', project: { name: 'Web Site' } } }
+  const waiting = (pullRequestId: number, reviewers: object[], extra = {}) => ({ ...base, pullRequestId, reviewers, ...extra })
+  const org = (name: string, pulls: object[]) => ({
+    [`https://dev.azure.com/${name}/_apis/connectionData`]: { authenticatedUser: { id: 'me-1' } },
+    [`https://dev.azure.com/${name}/_apis/teams`]: { value: [{ id: 'team-1' }] },
+    [`https://dev.azure.com/${name}/_apis/git/pullrequests`]: { value: pulls },
+  })
+  const account = (...names: string[]) => ({
+    [`${VSSPS}/profile/profiles/me`]: { id: 'profile' },
+    [`${VSSPS}/accounts`]: { value: names.map((accountName) => ({ accountName })) },
+  })
+
+  it('includes requests to the user or their teams, but not drafts, own, voted or already covered pulls', async () => {
+    const { provider } = fake({
+      ...account('acme'),
+      ...org('acme', [
+        waiting(1, [{ id: 'me-1', vote: 0 }]),
+        waiting(2, [{ id: 'team-1', vote: 0, displayName: '[web]\\Frontend' }]),
+        waiting(3, [{ id: 'other-team', vote: 0 }]),
+        waiting(4, [{ id: 'team-1', vote: 10 }]),
+        waiting(5, [{ id: 'team-1', vote: 0 }, { id: 'me-1', vote: -5 }]),
+        waiting(6, [{ id: 'me-1', vote: 0 }], { isDraft: true }),
+        waiting(7, [{ id: 'team-1', vote: 0 }], { createdBy: { id: 'me-1' } }),
+      ]),
+      [`${API}pullRequests/7/threads`]: { value: [] },
+    })
+    const found = await provider.pulls!.activity!(credential, { follow: [] })
+    expect(found.complete).toBe(true)
+    expect(found.items.map((item) => [item.number, item.team])).toEqual([[1, undefined], [2, 'Frontend']])
+    expect(found.items[0]).toMatchObject({ repo: { host: 'dev.azure.com', owner: 'acme/Web Site', name: 'api' }, url: 'https://dev.azure.com/acme/Web%20Site/_git/api/pullrequest/1' })
+  })
+
+  it('reports new pulls of the followed repos only, without repeating the ones that wait for a review', async () => {
+    const { provider } = fake({
+      ...account('acme'),
+      ...org('acme', [waiting(1, [{ id: 'me-1', vote: 0 }]), waiting(2, []), waiting(3, [], { repository: { name: 'other', project: { name: 'Web Site' } } })]),
+    })
+    const found = await provider.pulls!.activity!(credential, { follow: [{ host: 'dev.azure.com', owner: 'Acme/web site', name: 'API' }] })
+    expect(found.items.map((item) => [item.number, item.kind])).toEqual([[1, 'review_requested'], [2, 'opened']])
+  })
+
+  it('reports votes and comments of other people on own pulls, leaving out teams and service accounts', async () => {
+    const mine = waiting(9, [{ id: 'bob', vote: 10 }, { id: 'eve', vote: -5 }, { id: 'team-1', vote: 10, isContainer: true }, { id: 'me-1', vote: 10 }], { createdBy: { id: 'me-1' } })
+    const text = (id: number, author: object) => ({ id, author, content: 'hi', publishedDate: '2026-01-01', commentType: 'text' })
+    const { provider } = fake({
+      ...account('acme'),
+      ...org('acme', [mine]),
+      [`${API}pullRequests/9/threads`]: { value: [{ id: 3, comments: [text(1, { id: 'bob' }), text(2, { id: 'me-1' }), text(3, { id: 'ci', descriptor: 'svc.abc' }), { ...text(4, { id: 'bob' }), commentType: 'system' }] }] },
+    })
+    const found = await provider.pulls!.activity!(credential, { follow: [] })
+    expect(found.items.map((item) => [item.kind, item.id])).toEqual([
+      ['approved', 'approved:bob'],
+      ['changes_requested', 'changes_requested:eve'],
+      ['comment', 'comment:3/1'],
+    ])
+  })
+
+  it('keeps the organizations that answered when another one fails, marking the result as partial', async () => {
+    const { provider } = fake({ ...account('acme', 'locked'), ...org('acme', [waiting(1, [{ id: 'me-1', vote: 0 }])]) })
+    expect(await provider.pulls!.activity!(credential, { follow: [] })).toMatchObject({ complete: false, items: [{ number: 1 }] })
+  })
+})
+
 describe('merge', () => {
   it('completes the pull request at the expected commit with the chosen strategy', async () => {
     const { provider, requests } = fake({ [`${API}pullrequests/7`]: { ...pull, status: 'completed' } })

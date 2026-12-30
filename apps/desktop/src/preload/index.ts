@@ -67,6 +67,16 @@ const api: MjolnirApi = {
     cancelDeviceFlow: (provider) => ipcRenderer.send('accounts:cancelDeviceFlow', provider),
     disconnect: (provider, host) => ipcRenderer.invoke('accounts:disconnect', provider, host),
   },
+  inbox: {
+    state: () => ipcRenderer.invoke('inbox:state'),
+    check: () => ipcRenderer.send('inbox:check'),
+    markRead: (id) => ipcRenderer.send('inbox:markRead', id),
+    repos: () => ipcRenderer.invoke('inbox:repos'),
+    setFallback: (mode) => ipcRenderer.send('inbox:setFallback', mode),
+    setRepoMode: (repo, mode) => ipcRenderer.send('inbox:setRepoMode', repo, mode),
+    onChange: (listener) => subscribe('inbox:changed', listener),
+    onArrived: (listener) => subscribe('inbox:arrived', listener),
+  },
   pulls: {
     context: (repoId) => ipcRenderer.invoke('pulls:context', repoId),
     list: (repoId, query) => ipcRenderer.invoke('pulls:list', repoId, query),

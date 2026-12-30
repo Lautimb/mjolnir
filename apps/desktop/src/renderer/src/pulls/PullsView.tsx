@@ -15,11 +15,18 @@ import { PullRow, rowClass } from './PullRow'
 
 interface Props {
   session: Session
+  requested: RequestedPull | null
+  onRequestedShown(): void
   sideBySide: boolean
   tree: boolean
   onTreeChange(tree: boolean): void
   onOpenSettings(): void
   onReview(repoId: string, number: number): void
+}
+
+export interface RequestedPull {
+  repoId: string
+  number: number
 }
 
 type Selection = { kind: 'pull'; number: number } | { kind: 'create' } | null
@@ -36,7 +43,7 @@ function Empty({ children }: { children: ReactNode }) {
   )
 }
 
-export function PullsView({ session, sideBySide, tree, onTreeChange, onOpenSettings, onReview }: Props) {
+export function PullsView({ session, requested, onRequestedShown, sideBySide, tree, onTreeChange, onOpenSettings, onReview }: Props) {
   const { t } = useI18n()
   const repoId = session.repo?.id
   const branch = session.worktree?.branch ?? null
@@ -54,6 +61,12 @@ export function PullsView({ session, sideBySide, tree, onTreeChange, onOpenSetti
     setSelection(null)
     if (repoId) window.mjolnir.pulls.context(repoId).then(setContext, setError)
   }, [repoId])
+
+  useEffect(() => {
+    if (!requested || requested.repoId !== repoId) return
+    setSelection({ kind: 'pull', number: requested.number })
+    onRequestedShown()
+  }, [requested, repoId, onRequestedShown])
 
   const connected = !!context?.account
   const pendingReviewsOnly = filter === 'review'
