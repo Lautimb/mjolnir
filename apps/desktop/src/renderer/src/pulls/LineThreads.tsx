@@ -64,6 +64,7 @@ export function useLineThreads(repoId: string, number: number, headSha: string, 
             key: `draft:${draft.side}:${draft.line}`,
             side: draft.side,
             line: draft.line,
+            autoFocus: true,
             content: (
               <div className="rounded-md border border-line-strong bg-surface p-2">
                 <Composer

@@ -8,7 +8,7 @@ import { describeError, useI18n } from '../i18n/I18nProvider'
 import { useRelativeTime } from '../i18n/useRelativeTime'
 import { Avatar } from '../ui/Avatar'
 import { Button } from '../ui/Button'
-import { Note } from '../ui/EmptyState'
+import { Loading, Note } from '../ui/EmptyState'
 import { TextArea } from '../ui/fields'
 import { Segmented } from '../ui/Segmented'
 import { Markdown } from './Markdown'
@@ -56,7 +56,8 @@ export function PullRequestDetail({ repoId, number, providerName, canReview, can
   const ago = useRelativeTime()
   const [detail, setDetail] = useState<Detail | null>(null)
   const [comments, setComments] = useState<PullRequestComment[]>([])
-  const [diff, setDiff] = useState<PullRequestDiff | null>(null)
+  const [loadedDiff, setLoadedDiff] = useState<{ number: number; diff: PullRequestDiff } | null>(null)
+  const diff = loadedDiff?.number === number ? loadedDiff.diff : null
   const [tab, setTab] = useState<Tab>('conversation')
   const [draft, setDraft] = useState('')
   const [sending, setSending] = useState<Action | null>(null)
@@ -76,14 +77,14 @@ export function PullRequestDetail({ repoId, number, providerName, canReview, can
   useEffect(() => {
     setDetail(null)
     setComments([])
-    setDiff(null)
+    setLoadedDiff(null)
     setError(null)
     void reload()
   }, [reload])
 
   useEffect(() => {
     if (tab !== 'files' || !detail || diff) return
-    pulls.diff(repoId, number, detail.baseRef).then(setDiff, setError)
+    pulls.diff(repoId, number, detail.baseRef).then((loaded) => setLoadedDiff({ number, diff: loaded }), setError)
   }, [tab, detail, diff, repoId, number])
 
   const loadFile = useCallback(
@@ -112,7 +113,7 @@ export function PullRequestDetail({ repoId, number, providerName, canReview, can
   }
 
   if (!detail) {
-    return <div className={DETAIL}>{error !== null && <Note error>{describeError(t, error)}</Note>}</div>
+    return <div className={DETAIL}>{error !== null ? <Note error>{describeError(t, error)}</Note> : <Loading>{t('launch.loadingPull')}</Loading>}</div>
   }
 
   const reviewable = canReview && detail.state === 'open'
@@ -201,19 +202,19 @@ export function PullRequestDetail({ repoId, number, providerName, canReview, can
             </div>
           </form>
         </div>
+      ) : diff ? (
+        <DiffBrowser
+          files={diff.files}
+          sideBySide={sideBySide}
+          tree={tree}
+          onTreeChange={onTreeChange}
+          reloadKey={diff.to}
+          loadFile={loadFile}
+          annotate={lines.annotate}
+          noteCount={lines.noteCount}
+        />
       ) : (
-        diff && (
-          <DiffBrowser
-            files={diff.files}
-            sideBySide={sideBySide}
-            tree={tree}
-            onTreeChange={onTreeChange}
-            reloadKey={diff.to}
-            loadFile={loadFile}
-            annotate={lines.annotate}
-            noteCount={lines.noteCount}
-          />
-        )
+        error === null && <Loading>{t('diff.loadingFiles')}</Loading>
       )}
     </div>
   )

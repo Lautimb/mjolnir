@@ -8,6 +8,7 @@ export interface DiffZone {
   key: string
   side: DiffSide
   line: number
+  autoFocus?: boolean
   content: ReactNode
 }
 
@@ -27,17 +28,19 @@ interface Props {
 interface ZoneHost {
   outer: HTMLDivElement
   inner: HTMLDivElement
+  focused: boolean
 }
 
 const ISOLATED_EVENTS = ['mousedown', 'pointerdown', 'contextmenu', 'keydown', 'keyup', 'keypress', 'copy', 'cut', 'paste']
 
 function createHost(): ZoneHost {
   const outer = document.createElement('div')
+  outer.className = 'z-10 cursor-auto'
   const inner = document.createElement('div')
-  inner.className = 'max-w-3xl py-1.5 pr-4 pl-2 font-sans text-sm'
+  inner.className = 'max-w-3xl [&_svg]:pointer-events-none py-1.5 pr-4 pl-2 font-sans text-sm'
   outer.appendChild(inner)
   for (const type of ISOLATED_EVENTS) outer.addEventListener(type, (event) => event.stopPropagation())
-  return { outer, inner }
+  return { outer, inner, focused: false }
 }
 
 export function MonacoDiff({ path, original, modified, sideBySide, annotations }: Props) {
@@ -141,7 +144,8 @@ export function MonacoDiff({ path, original, modified, sideBySide, annotations }
 
     const added = zones.map((zone) => {
       const target = zone.side === 'left' ? editor.getOriginalEditor() : editor.getModifiedEditor()
-      const { outer, inner } = host(zone.key)
+      const zoneHost = host(zone.key)
+      const { outer, inner } = zoneHost
       const viewZone: monaco.editor.IViewZone = { afterLineNumber: zone.line, heightInPx: Math.max(inner.offsetHeight, 40), domNode: outer }
       let id = ''
       target.changeViewZones((accessor) => {
@@ -149,17 +153,29 @@ export function MonacoDiff({ path, original, modified, sideBySide, annotations }
       })
       const observer = new ResizeObserver(() => {
         const height = inner.offsetHeight
+        if (height && zone.autoFocus && !zoneHost.focused) {
+          zoneHost.focused = true
+          inner.querySelector('textarea')?.focus({ preventScroll: true })
+        }
         if (!height || height === viewZone.heightInPx) return
         viewZone.heightInPx = height
         target.changeViewZones((accessor) => accessor.layoutZone(id))
       })
       observer.observe(inner)
-      return { target, id, observer }
+      const fit = () => {
+        const { contentWidth, verticalScrollbarWidth } = target.getLayoutInfo()
+        inner.style.width = `${contentWidth - verticalScrollbarWidth}px`
+        inner.style.marginLeft = `${target.getScrollLeft()}px`
+      }
+      fit()
+      const listeners = [target.onDidLayoutChange(fit), target.onDidScrollChange((event) => event.scrollLeftChanged && fit())]
+      return { target, id, observer, listeners }
     })
 
     return () => {
-      for (const { target, id, observer } of added) {
+      for (const { target, id, observer, listeners } of added) {
         observer.disconnect()
+        listeners.forEach((listener) => listener.dispose())
         if (editorRef.current) target.changeViewZones((accessor) => accessor.removeZone(id))
       }
     }

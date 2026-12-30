@@ -167,6 +167,8 @@ export const es = {
     inline: 'Ver unificado',
     sideBySide: 'Ver lado a lado',
     filesHeader: 'Archivos',
+    loadingFiles: 'Cargando archivos…',
+    loadingFile: 'Cargando archivo…',
     layout: 'Organización de archivos',
     asList: 'Lista',
     asTree: 'Árbol de carpetas',
