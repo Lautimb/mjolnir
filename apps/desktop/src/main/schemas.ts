@@ -2,7 +2,6 @@ import { z } from 'zod'
 import { isSafeRef, isUuid, MAX_PROMPT, type CreatePullRequestInput, type FileChange, type LineCommentInput, type Host, type PullRequestMergeInput, type PullRequestQuery, type PullRequestReviewInput } from '@mjolnir/core'
 import { isOriginPattern, isRepoGlob, MERGE_METHODS, THREAD_STATUSES, type GrantablePermissions } from '@mjolnir/plugin-sdk'
 import type { SavedTabs, SpawnRequest } from '../shared/api'
-import { REPO_MODES } from '../shared/inbox'
 import { LOCALE_IDS } from '../shared/locales'
 import { LAUNCH_AGENTS, TERMINAL_FONT_SIZE, type Settings } from '../shared/settings'
 import { ZOOM_LEVELS } from '../shared/zoom'
@@ -60,10 +59,6 @@ export const commentId = z.string().regex(/^\d{1,20}(\/\d{1,20})?$/)
 export const threadStatus = z.enum(THREAD_STATUSES)
 
 export const repoRef = z.object({ host: z.string().min(1).max(200), owner: z.string().min(1).max(500), name: z.string().min(1).max(200) }).strict()
-
-export const repoMode = z.enum(REPO_MODES)
-
-export const defaultMode = z.enum(['mine', 'none'])
 
 export const lineCommentInput: z.ZodType<LineCommentInput> = z
   .object({

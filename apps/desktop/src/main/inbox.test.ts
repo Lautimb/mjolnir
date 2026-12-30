@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -32,6 +32,7 @@ describe('Inbox', () => {
   let features: ProviderInfo['pullFeatures']
   let respond: () => Promise<AccountActivity>
   let requests: number
+  let pulls: object
   let arrived: number[][]
 
   const open = () =>
@@ -42,7 +43,7 @@ describe('Inbox', () => {
         providers: () => [{ id: 'azure', displayName: 'Azure', cli: null, methods: [], pullFeatures: features }],
         use: async (_provider: string, _host: string, action: (pulls: PullRequestProvider) => unknown) => {
           requests++
-          return action({ activity: respond } as unknown as PullRequestProvider)
+          return action({ activity: respond, ...pulls } as unknown as PullRequestProvider)
         },
       } as unknown as Accounts,
       { changed: () => {}, arrived: (items: InboxItem[]) => arrived.push(items.map((item) => item.number)) },
@@ -58,9 +59,11 @@ describe('Inbox', () => {
   beforeEach(() => {
     vi.useFakeTimers({ now: NOW })
     dir = mkdtempSync(path.join(tmpdir(), 'mjolnir-inbox-'))
+    writeFileSync(path.join(dir, 'inbox.json'), JSON.stringify({ accounts: {}, rules: { followed: [API] }, items: [] }))
     accounts = [{ provider: 'azure', host: 'dev.azure.com', login: 'me', name: null, avatarUrl: null, source: 'cli' }]
     features = ['activity']
     requests = 0
+    pulls = {}
     arrived = []
   })
 
@@ -163,31 +166,125 @@ describe('Inbox', () => {
     expect(inbox.state().items.map((item) => item.kind)).toEqual(['approved'])
   })
 
-  it('applies the rule of each repo over the default one', async () => {
+  it('reports only the followed repos, even when a pull of another one involves the user', async () => {
+    const inbox = open()
+    const other = { ...API, name: 'other' }
+    found([])
+    await inbox.check()
+    found([opened(1), opened(2, NOW - 7 * 24 * 60 * 60_000), { ...review(3), repo: other }])
+    await inbox.check()
+    expect(arrived).toEqual([[1]])
+
+    inbox.follow(other, true)
+    inbox.follow(API, false)
+    await inbox.check()
+    expect(summary(inbox)).toEqual([[3, 'read', 'pending']])
+    expect(arrived).toEqual([[1]])
+    expect(open().state().followed).toEqual([other])
+  })
+
+  it('makes no requests without followed repos, and starts over quietly when one is followed again', async () => {
     const inbox = open()
     reply([1])
     await inbox.check()
-
-    inbox.setRepoMode(API, 'none')
+    inbox.follow(API, false)
     await inbox.check()
-    expect(summary(inbox)).toEqual([])
+    const before = requests
+    await inbox.check(true)
+    expect([requests, inbox.state().items]).toEqual([before, []])
+
     reply([1, 2])
-    await inbox.check()
-    expect(arrived).toEqual([])
-
-    inbox.setRepoMode(API, 'all')
+    inbox.follow(API, true)
     await inbox.check()
     expect(summary(inbox)).toEqual([[1, 'read', 'pending'], [2, 'read', 'pending']])
-    found([review(1), review(2), opened(3), opened(4, NOW - 7 * 24 * 60 * 60_000)])
-    await inbox.check()
-    expect(arrived).toEqual([[3]])
+    expect(arrived).toEqual([])
+  })
 
-    inbox.setRepoMode(API, null)
+  it('does not report a pull as new once its review was requested and given', async () => {
+    const inbox = open()
+    found([])
     await inbox.check()
-    expect(summary(inbox).map(([number]) => number)).toEqual([1, 2])
-    inbox.setFallback('none')
+    reply([1])
     await inbox.check()
-    expect(summary(inbox)).toEqual([])
-    expect(open().state().rules).toEqual({ fallback: 'none', repos: [] })
+    found([opened(1)])
+    await inbox.check()
+    await inbox.check()
+    expect(arrived).toEqual([[1]])
+  })
+
+  it('previews a pull through its own account, and gives nothing for an item that is gone', async () => {
+    const inbox = open()
+    reply([1])
+    await inbox.check()
+    const calls: unknown[] = []
+    pulls = { get: async (...args: unknown[]) => (calls.push(args), 'detail'), comments: async () => ['comment'] }
+    expect(await inbox.preview(inbox.state().items[0]!.id)).toEqual({ detail: 'detail', comments: ['comment'], threads: [] })
+    expect(calls).toEqual([[{ ...API, provider: 'azure' }, 1]])
+    expect(await inbox.preview('gone')).toBeNull()
+  })
+
+  it('keeps a dismissed review away while it is still waiting, even after a restart, and reports it if requested again', async () => {
+    const inbox = open()
+    reply([1, 2])
+    await inbox.check()
+    inbox.dismiss(inbox.state().items.find((item) => item.number === 1)!.id)
+    expect(summary(inbox)).toEqual([[2, 'read', 'pending']])
+
+    const restarted = open()
+    await restarted.check()
+    reply([2], false)
+    await restarted.check()
+    reply([1, 2])
+    await restarted.check()
+    expect(summary(restarted)).toEqual([[2, 'read', 'pending']])
+    expect(arrived).toEqual([])
+
+    reply([2])
+    await restarted.check()
+    expect(summary(restarted)).toEqual([[2, 'read', 'pending']])
+    reply([1, 2])
+    await restarted.check()
+    expect(arrived).toEqual([[1]])
+  })
+
+  it('does not bring back a dismissed comment, but does report the next one', async () => {
+    const inbox = open()
+    found([])
+    await inbox.check()
+    found([comment(1)])
+    await inbox.check()
+    inbox.dismiss(inbox.state().items[0]!.id)
+    await inbox.check()
+    expect(inbox.state().items).toEqual([])
+    found([comment(1), comment(2)])
+    await inbox.check()
+    expect(inbox.state().items.map(({ excerpt, count }) => [excerpt, count])).toEqual([['note 2', 1]])
+  })
+
+  it('marks everything as read for good, and leaves the next arrival unread', async () => {
+    const inbox = open()
+    reply([1])
+    await inbox.check()
+    reply([1, 2])
+    await inbox.check()
+    expect(summary(inbox)).toEqual([[2, 'unread', 'pending'], [1, 'read', 'pending']])
+    inbox.markRead(null)
+    await inbox.check()
+    expect(summary(open())).toEqual([[2, 'read', 'pending'], [1, 'read', 'pending']])
+    reply([1, 2, 3])
+    await inbox.check()
+    expect(summary(inbox)[0]).toEqual([3, 'unread', 'pending'])
+  })
+
+  it('loads what was already waiting in a repo followed later without notifying', async () => {
+    const web = { ...API, name: 'web' }
+    const inbox = open()
+    reply([1])
+    await inbox.check()
+    found([review(1), { ...review(5), repo: web }])
+    inbox.follow(web, true)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(summary(inbox)).toEqual([[5, 'read', 'pending'], [1, 'read', 'pending']])
+    expect(arrived).toEqual([])
   })
 })

@@ -1,21 +1,4 @@
-import type { ActivityKind, Person, RepoRef } from '@mjolnir/core/browser'
-
-export const REPO_MODES = ['mine', 'all', 'none'] as const
-
-/** `mine`: what involves the user. `all`: also every new pull request. `none`: nothing. */
-export type RepoMode = (typeof REPO_MODES)[number]
-
-export type DefaultMode = Exclude<RepoMode, 'all'>
-
-export interface RepoRule {
-  repo: RepoRef
-  mode: RepoMode
-}
-
-export interface InboxRules {
-  fallback: DefaultMode
-  repos: RepoRule[]
-}
+import type { ActivityKind, Person, PullRequestComment, PullRequestDetail, PullRequestThread, RepoRef } from '@mjolnir/core/browser'
 
 export interface InboxItem {
   id: string
@@ -32,11 +15,18 @@ export interface InboxItem {
   receivedAt: number
   read: boolean
   pending: boolean
+  dismissed?: boolean
+}
+
+export interface InboxPreview {
+  detail: PullRequestDetail
+  comments: PullRequestComment[]
+  threads: PullRequestThread[]
 }
 
 export interface InboxState {
   items: InboxItem[]
-  rules: InboxRules
+  followed: RepoRef[]
   checkedAt: number | null
   checking: boolean
   sources: string[]
@@ -45,7 +35,3 @@ export interface InboxState {
 }
 
 export const repoKey = ({ host, owner, name }: RepoRef) => `${host}/${owner}/${name}`.toLowerCase()
-
-export function modeFor(rules: InboxRules, repo: RepoRef): RepoMode {
-  return rules.repos.find((rule) => repoKey(rule.repo) === repoKey(repo))?.mode ?? rules.fallback
-}
