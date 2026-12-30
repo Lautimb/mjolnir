@@ -4,6 +4,9 @@ export const LAUNCH_AGENTS = ['claude', 'opencode', 'none'] as const
 
 export type LaunchAgent = (typeof LAUNCH_AGENTS)[number]
 
+/** Agent that opencode starts with for each kind of launch; null leaves the choice to opencode. */
+export type OpencodeAgents = Record<'task' | 'review', string | null>
+
 export interface Settings {
   language: LanguagePreference
   panelPosition: 'left' | 'right'
@@ -16,6 +19,7 @@ export interface Settings {
   hiddenPluginViews: string[]
   launchAgent: LaunchAgent
   notifyInbox: boolean
+  opencodeAgents: OpencodeAgents
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -30,6 +34,7 @@ export const DEFAULT_SETTINGS: Settings = {
   hiddenPluginViews: [],
   launchAgent: 'claude',
   notifyInbox: true,
+  opencodeAgents: { task: null, review: null },
 }
 
 export const TERMINAL_FONT_SIZE = { min: 8, max: 32, default: DEFAULT_SETTINGS.terminalFontSize }

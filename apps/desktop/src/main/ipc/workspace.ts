@@ -2,7 +2,7 @@ import { dialog } from 'electron'
 import { hostHome, toNativePath } from '@mjolnir/core'
 import type { Services } from '.'
 import { handle } from './handle'
-import { compareMode, fileChange, flag, historyLimit, historyScope, host, id, label, path, promptTemplate, ref } from '../schemas'
+import { compareMode, fileChange, flag, historyLimit, historyScope, host, id, label, opencodeAgent, path, promptTemplate, ref } from '../schemas'
 
 export function registerWorkspaceIpc({ environment, window, workspace }: Services): void {
   handle('repos:list', [], () => workspace.repos())
@@ -22,6 +22,9 @@ export function registerWorkspaceIpc({ environment, window, workspace }: Service
   handle('repos:fetch', [id], (repoId) => workspace.fetch(repoId))
   handle('repos:takePrompts', [id], (repoId) => workspace.takePrompts(repoId))
   handle('repos:setTakePrompt', [id, promptTemplate], (repoId, template) => workspace.setTakePrompt(repoId, template))
+
+  handle('repos:opencodeAgents', [id], (repoId) => workspace.opencodeAgents(repoId))
+  handle('worktrees:createOpencodeSession', [id, path, opencodeAgent], (repoId, worktree, agent) => workspace.createOpencodeSession(repoId, worktree, agent))
 
   handle('worktrees:list', [id], (repoId) => workspace.worktrees(repoId))
   handle('worktrees:create', [id, ref, ref], (repoId, branch, base) => workspace.createWorktree(repoId, branch, base))

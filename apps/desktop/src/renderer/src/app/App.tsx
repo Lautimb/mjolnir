@@ -198,6 +198,7 @@ export function App({ settings, onSettingsChange: updateSettings }: Props) {
     const key = sessionKey(repo, worktree)
     setActiveKey(key)
     if (!take || !profile) return worktree
+    const session = take.opencodeAgent && (await window.mjolnir.worktrees.createOpencodeSession(repo.id, worktree.path, take.opencodeAgent))
     terminals.open(key, {
       profile,
       label: take.agent.label,
@@ -207,7 +208,7 @@ export function App({ settings, onSettingsChange: updateSettings }: Props) {
       prompt: take.prompt,
       ...agentLaunch(
         take.agent,
-        { mode: 'new', promptArgument: promptArgument(profile) ?? undefined },
+        { mode: 'new', promptArgument: promptArgument(profile) ?? undefined, ...(session && { session }) },
         () => crypto.randomUUID(),
         envReference(profile, AGENT_SETTINGS_ENV),
       ),
@@ -357,6 +358,8 @@ export function App({ settings, onSettingsChange: updateSettings }: Props) {
           activeRepoId={sessionRepo?.id}
           agent={settings.launchAgent}
           onAgentChange={(launchAgent) => updateSettings({ launchAgent })}
+          opencodeAgent={settings.opencodeAgents[launch.request.kind]}
+          onOpencodeAgentChange={(agent) => updateSettings({ opencodeAgents: { ...settings.opencodeAgents, [launch.request!.kind]: agent } })}
           onStart={startLaunch}
           onCancel={() => launch.finish(null)}
         />

@@ -122,6 +122,8 @@ export const savedTabs: z.ZodType<SavedTabs> = z.object({
 export const terminalSize = z.number().int().min(1).max(1000)
 export const terminalInput = z.string().max(1_000_000)
 
+export const opencodeAgent = z.string().trim().min(1).max(200)
+
 export const settings = z.object({
   language: z.enum(['system', ...LOCALE_IDS]),
   panelPosition: z.enum(['left', 'right']),
@@ -134,6 +136,7 @@ export const settings = z.object({
   hiddenPluginViews: z.array(z.string().max(300)).max(1000),
   launchAgent: z.enum(LAUNCH_AGENTS),
   notifyInbox: z.boolean(),
+  opencodeAgents: z.object({ task: opencodeAgent.nullable(), review: opencodeAgent.nullable() }),
 }) satisfies z.ZodType<Settings>
 
 export const settingsPatch = settings.partial().strict()

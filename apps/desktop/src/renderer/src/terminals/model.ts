@@ -34,7 +34,7 @@ export const AGENTS: Agent[] = [
   { id: 'opencode', label: 'opencode', command: 'opencode', promptFlag: '--prompt' },
 ]
 
-export type Launch = { mode: 'new'; promptArgument?: string } | { mode: 'latest' } | { mode: 'resume'; conversation: string }
+export type Launch = { mode: 'new'; promptArgument?: string; session?: string } | { mode: 'latest' } | { mode: 'resume'; conversation: string }
 
 export function agentLaunch(
   agent: Agent,
@@ -49,7 +49,8 @@ export function agentLaunch(
   const flags = agent.conversationFlags
   const conversation = flags && (launch.mode === 'resume' ? launch.conversation : newId())
   const pinned = flags && conversation ? [launch.mode === 'resume' ? flags.resume : flags.start, conversation] : []
-  const command = [agent.command, ...pinned, ...hooks, ...prompt].filter(Boolean).join(' ')
+  const opened = launch.mode === 'new' && launch.session ? ['--session', launch.session] : []
+  const command = [agent.command, ...pinned, ...opened, ...hooks, ...prompt].filter(Boolean).join(' ')
   const pristine = launch.mode === 'new' && conversation && hooks.length > 0 ? { pristine: true as const } : {}
   return { ...(conversation && { conversation }), ...watched, ...pristine, initialInput: `${command}\r` }
 }
