@@ -19,6 +19,7 @@ interface Props {
   tree: boolean
   onTreeChange(tree: boolean): void
   onOpenSettings(): void
+  onReview(repoId: string, number: number): void
 }
 
 type Selection = { kind: 'pull'; number: number } | { kind: 'create' } | null
@@ -35,7 +36,7 @@ function Empty({ children }: { children: ReactNode }) {
   )
 }
 
-export function PullsView({ session, sideBySide, tree, onTreeChange, onOpenSettings }: Props) {
+export function PullsView({ session, sideBySide, tree, onTreeChange, onOpenSettings, onReview }: Props) {
   const { t } = useI18n()
   const repoId = session.repo?.id
   const branch = session.worktree?.branch ?? null
@@ -158,7 +159,7 @@ export function PullsView({ session, sideBySide, tree, onTreeChange, onOpenSetti
       </aside>
 
       {selection?.kind === 'pull' && (
-        <PullRequestDetail repoId={session.repo.id} number={selection.number} providerName={context.provider.displayName} canReview={context.provider.pullFeatures.includes('review')} canMerge={context.provider.pullFeatures.includes('merge')} canComment={context.provider.pullFeatures.includes('inlineComments')} onChanged={refreshList} sideBySide={sideBySide} tree={tree} onTreeChange={onTreeChange} />
+        <PullRequestDetail repoId={session.repo.id} number={selection.number} providerName={context.provider.displayName} canReview={context.provider.pullFeatures.includes('review')} canMerge={context.provider.pullFeatures.includes('merge')} canComment={context.provider.pullFeatures.includes('inlineComments')} onChanged={refreshList} onReview={onReview} sideBySide={sideBySide} tree={tree} onTreeChange={onTreeChange} />
       )}
       {selection?.kind === 'create' && branch && (
         <CreatePullRequestForm

@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { ChevronRight, FolderPlus, GitBranch, MessageSquareText, Plus, SquareTerminal, Trash2, X, Zap } from 'lucide-react'
 import type { Repo, Worktree } from '@mjolnir/core/browser'
 import { describeError, hostLabel, useI18n } from '../i18n/I18nProvider'
@@ -7,8 +7,8 @@ import { sessionAgentStatus, type Tab } from '../terminals/model'
 import { Badge } from '../ui/Badge'
 import { IconButton } from '../ui/Button'
 import { cx, eyebrow } from '../ui/cx'
-import { SCRATCH_KEY, sessionKey, type SessionDraft } from './model'
-import { NewSessionForm, type TakeLaunch } from './NewSessionForm'
+import { SCRATCH_KEY, sessionKey } from './model'
+import { NewSessionForm } from './NewSessionForm'
 import { TakePromptDialog } from './TakePromptDialog'
 
 interface Props {
@@ -21,10 +21,8 @@ interface Props {
   onSelect(key: string): void
   onAddRepo(): void
   onRemoveRepo(repo: Repo): void
-  onCreateSession(repo: Repo, branch: string, base: string, take?: TakeLaunch): Promise<void>
+  onCreateSession(repo: Repo, branch: string, base: string): Promise<void>
   onRemoveSession(repo: Repo, worktree: Worktree): void
-  draft: SessionDraft | null
-  onDraftDone(): void
 }
 
 const ON_HOVER = 'hidden gap-0.5 group-hover:flex group-focus-within:flex'
@@ -92,16 +90,6 @@ export function Sidebar(props: Props) {
   const startCreating = (repoId: string) => {
     setCollapsed((current) => ({ ...current, [repoId]: false }))
     setCreatingIn(repoId)
-  }
-
-  const { draft, onDraftDone } = props
-  useEffect(() => {
-    if (draft) startCreating(draft.repoId)
-  }, [draft])
-
-  const stopCreating = () => {
-    setCreatingIn(null)
-    onDraftDone()
   }
 
   const scratch = indicators(SCRATCH_KEY)
@@ -187,15 +175,12 @@ export function Sidebar(props: Props) {
 
               {open && creatingIn === repo.id && (
                 <NewSessionForm
-                  key={draft?.repoId === repo.id ? draft.nonce : 0}
                   repo={repo}
-                  initialBranch={draft?.repoId === repo.id ? draft.branch : ''}
-                  ticket={draft?.repoId === repo.id ? draft.ticket : undefined}
                   fallbackBase={main?.branch ?? 'main'}
-                  onCancel={stopCreating}
-                  onCreate={async (branch, base, take) => {
-                    await props.onCreateSession(repo, branch, base, take)
-                    stopCreating()
+                  onCancel={() => setCreatingIn(null)}
+                  onCreate={async (branch, base) => {
+                    await props.onCreateSession(repo, branch, base)
+                    setCreatingIn(null)
                   }}
                 />
               )}

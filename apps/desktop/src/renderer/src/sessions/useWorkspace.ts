@@ -54,6 +54,15 @@ export function useWorkspace() {
     [loadWorktrees],
   )
 
+  const openReview = useCallback(
+    async (repoId: string, number: number) => {
+      const worktree = await api().pulls.openReview(repoId, number)
+      await loadWorktrees(repoId)
+      return worktree
+    },
+    [loadWorktrees],
+  )
+
   const removeWorktree = useCallback(
     async (repoId: string, path: string, force: boolean) => {
       await api().worktrees.remove(repoId, path, force)
@@ -62,5 +71,5 @@ export function useWorkspace() {
     [loadWorktrees],
   )
 
-  return { repos, worktrees, errors, addRepo, removeRepo, createWorktree, removeWorktree }
+  return { repos, worktrees, errors, addRepo, removeRepo, createWorktree, openReview, removeWorktree }
 }

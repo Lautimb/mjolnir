@@ -1,10 +1,11 @@
 import { useEffect, useState, type DragEvent, type KeyboardEvent } from 'react'
-import { GitBranch, GitPullRequest } from 'lucide-react'
-import type { WorkspaceSession } from '@mjolnir/plugin-sdk'
-import { Badge, EmptyState, cx, useMjolnir } from '@mjolnir/plugin-sdk/react'
+import { GitBranch, GitPullRequest, Play } from 'lucide-react'
+import type { SessionTicket, WorkspaceSession } from '@mjolnir/plugin-sdk'
+import { Badge, EmptyState, IconButton, cx, useMjolnir } from '@mjolnir/plugin-sdk/react'
 import { workItemUrl, type BoardsClient } from './client'
 import { Detail } from './Detail'
 import { describeError } from './errors'
+import { htmlToText } from './html'
 import { useT } from './i18n'
 import {
   MAX_ITEMS,
@@ -15,13 +16,18 @@ import {
   linksBranch,
   matchesSearch,
   moved,
+  startColumn,
+  startPoint,
   type Board,
   type BoardColumn,
   type Me,
+  type LinkedPull,
+  type Named,
   type Scope,
   type WorkItem,
 } from './model'
 import { useAsync } from './useAsync'
+import { usePersistent } from './usePersistent'
 
 interface Props {
   client: BoardsClient
@@ -63,7 +69,7 @@ export function BoardView({ client, scope, boardId, iterationPath, mine, search,
       board={board}
       initial={loaded.data}
       me={me}
-      session={session}
+      repos={repos}
       onStale={loaded.reload}
       visible={(item) => (!mine || isMine(item, me)) && matchesSearch(item, search)}
       linked={(item) => linksBranch(item, repoId, session?.branch ?? null)}
@@ -77,7 +83,7 @@ function Columns({
   board,
   initial,
   me,
-  session,
+  repos,
   onStale,
   visible,
   linked,
@@ -87,7 +93,7 @@ function Columns({
   board: Board
   initial: WorkItem[]
   me: Me | null
-  session: WorkspaceSession | null
+  repos: Named[]
   onStale(): void
   visible(item: WorkItem): boolean
   linked(item: WorkItem): boolean
@@ -97,6 +103,7 @@ function Columns({
   const [items, setItems] = useState(initial)
   const [dragging, setDragging] = useState<WorkItem | null>(null)
   const [selectedId, setSelectedId] = useState<number | null>(null)
+  const [lastRepos, setLastRepos] = usePersistent<Record<string, string>>('lastRepos', {})
   useEffect(() => setItems(initial), [initial])
   const selected = items.find((item) => item.id === selectedId) ?? null
 
@@ -121,7 +128,37 @@ function Columns({
     }
   }
 
+  const ticketOf = (item: WorkItem): SessionTicket => {
+    const acceptance = htmlToText(item.acceptance)
+    return {
+      id: String(item.id),
+      title: item.title,
+      url: workItemUrl(scope.org, scope.project, item.id),
+      description: [htmlToText(item.description), acceptance && `${t('acceptance')}:\n${acceptance}`].filter(Boolean).join('\n\n'),
+    }
+  }
+
+  const boardKey = [scope.org, scope.project, board.id].join('/')
+
+  const start = async (item: WorkItem) => {
+    const started = await ui.newSession({ ...startPoint(item, scope, repos), repoId: lastRepos[boardKey], ticket: ticketOf(item) })
+    if (!started) return
+    setLastRepos((current) => ({ ...current, [boardKey]: started.repoId }))
+    try {
+      let current = item
+      if (me && !isMine(current, me)) replace((current = await client.take(scope, board, current, me)))
+      const column = startColumn(current, board)
+      if (column) replace(await client.move(scope, board, current, column))
+    } catch (error) {
+      ui.notify(t('startNotSynced', { id: item.id, message: describeError(t, error) }), 'error')
+      onStale()
+    }
+  }
+
+  const review = (item: WorkItem, pull: LinkedPull) => void ui.review({ remote: pull.remote, number: pull.number, ticket: ticketOf(item) })
+
   const onKeyDown = (event: KeyboardEvent, item: WorkItem) => {
+    if (event.target !== event.currentTarget) return
     if (event.key === 'Enter') return setSelectedId(item.id)
     if (!event.altKey || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return
     event.preventDefault()
@@ -165,6 +202,7 @@ function Columns({
                     selected={item.id === selectedId}
                     onSelect={() => setSelectedId(item.id)}
                     onOpen={() => open(item)}
+                    onStart={() => void start(item)}
                     onKeyDown={(event) => onKeyDown(event, item)}
                     onDragStart={() => setDragging(item)}
                     onDragEnd={() => setDragging(null)}
@@ -183,10 +221,8 @@ function Columns({
           scope={scope}
           board={board}
           item={selected}
-          me={me}
-          session={session}
-          onChange={replace}
-          onStale={onStale}
+          onStart={() => void start(selected)}
+          onReview={(pull) => review(selected, pull)}
           onClose={() => setSelectedId(null)}
         />
       )}
@@ -202,6 +238,7 @@ function Card({
   selected,
   onSelect,
   onOpen,
+  onStart,
   onKeyDown,
   onDragStart,
   onDragEnd,
@@ -212,6 +249,7 @@ function Card({
   selected: boolean
   onSelect(): void
   onOpen(): void
+  onStart(): void
   onKeyDown(event: KeyboardEvent): void
   onDragStart(): void
   onDragEnd(): void
@@ -248,6 +286,17 @@ function Card({
           #{item.id}
         </button>
         {split && item.done && <Badge tone="success">{t('doneHalf')}</Badge>}
+        <IconButton
+          className="card-start"
+          title={t('startItem', { id: item.id })}
+          aria-label={t('startItem', { id: item.id })}
+          onClick={(event) => {
+            event.stopPropagation()
+            onStart()
+          }}
+        >
+          <Play size={13} />
+        </IconButton>
       </div>
       <p className="card-title">{item.title}</p>
       <div className="card-footer">

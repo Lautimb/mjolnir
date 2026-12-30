@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, type RefObject } from 'react'
-import { seesWorkspace, type NewSessionRequest, type NotifyKind, type PluginContext, type PluginMessage, type ShellMessage, type WorkspaceSession } from '@mjolnir/plugin-sdk'
+import { seesWorkspace, type NotifyKind, type PluginContext, type PluginMessage, type ShellMessage, type WorkspaceSession } from '@mjolnir/plugin-sdk'
 import type { PluginInfo } from '../../../shared/api'
 import type { PluginPortRole } from '../../../shared/plugins'
+import type { LaunchRequest } from '../sessions/launch'
 import { requestPort } from './connect'
-import { asNewSession, pluginOrigin } from './model'
+import { asLaunch, pluginOrigin } from './model'
 
 const MAX_NOTICE = 500
 
@@ -21,12 +22,13 @@ export interface ChannelOptions {
   context: Omit<PluginContext, 'session'>
   session: WorkspaceSession | null
   onNotify(message: string, kind: NotifyKind): void
-  onNewSession?(request: NewSessionRequest): void
+  onLaunch?(request: LaunchRequest): Promise<WorkspaceSession | null>
 }
 
-export function usePluginChannel({ frame, plugin, role, context: base, session, onNotify, onNewSession }: ChannelOptions): () => Promise<void> {
+export function usePluginChannel({ frame, plugin, role, context: base, session, onNotify, onLaunch }: ChannelOptions): () => Promise<void> {
   const permissions = plugin.manifest?.permissions
-  const visibleSession = permissions && seesWorkspace(permissions) ? session : null
+  const canSeeWorkspace = !!permissions && seesWorkspace(permissions)
+  const visibleSession = canSeeWorkspace ? session : null
   const context = useMemo<PluginContext>(() => ({ ...base, session: visibleSession }), [base, visibleSession])
   const latestContext = useRef(context)
   const connected = useRef(false)
@@ -45,12 +47,18 @@ export function usePluginChannel({ frame, plugin, role, context: base, session, 
       if (event.source !== frame.current?.contentWindow) return
       const notice = asNotice(event.data)
       if (notice) return onNotify(notice.message, notice.kind)
-      const request = visibleSession && role === 'view' ? asNewSession(event.data) : null
-      if (request) onNewSession?.(request)
+      const launch = canSeeWorkspace && role === 'view' ? asLaunch(event.data) : null
+      if (!launch) return
+      const reply = (started: WorkspaceSession | null) => {
+        const target = frame.current?.contentWindow
+        if (target && launch.id !== null) post(target, { type: 'mjolnir:launched', request: launch.id, session: started })
+      }
+      if (onLaunch) void onLaunch(launch.request).then(reply)
+      else reply(null)
     }
     window.addEventListener('message', onMessage)
     return () => window.removeEventListener('message', onMessage)
-  }, [frame, onNotify, onNewSession, visibleSession, role])
+  }, [frame, onNotify, onLaunch, canSeeWorkspace, role])
 
   return async () => {
     const target = frame.current?.contentWindow

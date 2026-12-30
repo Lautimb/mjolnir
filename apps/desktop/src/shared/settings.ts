@@ -1,5 +1,9 @@
 import type { LanguagePreference } from './locales'
 
+export const LAUNCH_AGENTS = ['claude', 'opencode', 'none'] as const
+
+export type LaunchAgent = (typeof LAUNCH_AGENTS)[number]
+
 export interface Settings {
   language: LanguagePreference
   panelPosition: 'left' | 'right'
@@ -10,6 +14,7 @@ export interface Settings {
   diffSideBySide: boolean
   diffTree: boolean
   hiddenPluginViews: string[]
+  launchAgent: LaunchAgent
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -22,6 +27,7 @@ export const DEFAULT_SETTINGS: Settings = {
   diffSideBySide: true,
   diffTree: true,
   hiddenPluginViews: [],
+  launchAgent: 'claude',
 }
 
 export const TERMINAL_FONT_SIZE = { min: 8, max: 32, default: DEFAULT_SETTINGS.terminalFontSize }

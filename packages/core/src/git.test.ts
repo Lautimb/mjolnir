@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { createGit, parseWorktreeList, sanitizeBranch, worktreePath, type Exec } from './git'
 import { createHostExec } from './node'
 
@@ -152,6 +152,54 @@ describe('createGit with a remote', () => {
     const target = path.join(root, 'wt-master')
     await git.addWorktree(clone, target, 'master', 'origin/develop')
     expect(run(target, 'rev-parse', '--abbrev-ref', '@{upstream}')).toBe('origin/master')
+  })
+})
+
+describe('createGit syncWorktree', () => {
+  const MARKER = 'refs/mjolnir/reviews/7'
+  const git = createGit(createHostExec({ kind: 'posix' }), path.posix)
+  const run = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim()
+  const commit = (cwd: string, message: string) => {
+    run(cwd, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', message)
+    return run(cwd, 'rev-parse', 'HEAD')
+  }
+
+  let root: string
+  let repo: string
+  let review: string
+  let first: string
+  let rewritten: string
+
+  beforeEach(async () => {
+    root = realpathSync(mkdtempSync(path.join(tmpdir(), 'mjolnir-sync-')))
+    repo = path.join(root, 'repo')
+    review = path.join(root, 'review')
+    execFileSync('git', ['init', '-q', '-b', 'main', repo])
+    commit(repo, 'init')
+    run(repo, 'switch', '-q', '-c', 'pull')
+    first = commit(repo, 'first')
+    run(repo, 'reset', '-q', '--hard', 'main')
+    rewritten = commit(repo, 'rewritten')
+    await git.addWorktree(repo, review, 'review/pr-7', first)
+  })
+
+  afterEach(() => rmSync(root, { recursive: true, force: true }))
+
+  it('follows the target even when its history was rewritten', async () => {
+    expect(await git.syncWorktree(review, MARKER, first)).toBe(true)
+    expect(await git.syncWorktree(review, MARKER, rewritten)).toBe(true)
+    expect(run(review, 'rev-parse', 'HEAD')).toBe(rewritten)
+    expect(run(review, 'branch', '--show-current')).toBe('review/pr-7')
+  })
+
+  it('never discards commits or changes made in the worktree', async () => {
+    await git.syncWorktree(review, MARKER, first)
+    writeFileSync(path.join(review, 'notes.md'), 'wip\n')
+    expect(await git.syncWorktree(review, MARKER, rewritten)).toBe(false)
+    rmSync(path.join(review, 'notes.md'))
+    const own = commit(review, 'own')
+    expect(await git.syncWorktree(review, MARKER, rewritten)).toBe(false)
+    expect(run(review, 'rev-parse', 'HEAD')).toBe(own)
   })
 })
 

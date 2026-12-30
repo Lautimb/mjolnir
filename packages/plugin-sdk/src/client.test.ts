@@ -51,6 +51,22 @@ describe('createMjolnir', () => {
     close()
   })
 
+  it('resolves each launch with the session the shell started for it, or null when it was cancelled', async () => {
+    const { mjolnir, posted, close } = setup((call) => ({ id: call.id, result: null }))
+    const remote = { host: 'dev.azure.com', owner: 'acme/web', name: 'api' }
+    const session: WorkspaceSession = { repoId: 'r1', worktree: '/wt', repoName: 'api', branch: 'feat/42' }
+    const started = mjolnir.ui.newSession({ branch: 'feat/42' })
+    const reviewed = mjolnir.ui.review({ remote, number: 7 })
+    expect(posted).toEqual([
+      { type: 'mjolnir:newSession', request: 1, branch: 'feat/42' },
+      { type: 'mjolnir:review', request: 2, remote, number: 7 },
+    ])
+    mjolnir.launched(2, null)
+    mjolnir.launched(1, session)
+    expect(await Promise.all([started, reviewed])).toEqual([session, null])
+    close()
+  })
+
   it('tells listeners when the shell updates the context', () => {
     const { mjolnir, close } = setup((call) => ({ id: call.id, result: null }))
     const seen: string[] = []

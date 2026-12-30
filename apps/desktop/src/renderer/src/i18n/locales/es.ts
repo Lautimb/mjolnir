@@ -59,14 +59,31 @@ export const es = {
     noAgent: 'Ninguno',
     prompt: 'Prompt inicial',
     resetPrompt: 'Restablecer',
-    promptReview: 'Revisalo antes de crear: la descripción del ticket la puede escribir cualquiera de la organización.',
+    promptReview: 'Revisalo antes de empezar: las descripciones del ticket y del PR las puede escribir cualquiera de la organización.',
   },
   take: {
     title: 'Prompt para tomar tickets en {repo}',
     hint: 'Se usa al tomar un ticket desde un plugin. Vacío usa {file} del repo o el prompt por defecto. Variables: {vars}',
     save: 'Guardar',
     defaultPrompt:
-      'Tomá el ticket #{id}: {title}\n{url}\n\n{description}\n\nEstás en la branch {branch}. Leé el código relevante y proponé un plan antes de hacer cambios.',
+      'Necesito que comencemos a tomar esta tarea: #{id} {title}\n{url}\n\nLeé el ticket desde el link; si no podés abrirlo, avisame antes de seguir. Después proponé un plan antes de hacer cambios.',
+  },
+  review: {
+    defaultPrompt:
+      'Hacé un code review del PR #{id}: {title}\n{url}\n\n{description}\n\nEstás en un worktree con el último commit del PR, en la branch {branch}. Los cambios a revisar son los de `git diff {base}...HEAD`; leé también el código que los rodea.\n\nBuscá bugs, casos borde, problemas de seguridad y de performance, tests que falten y desvíos de las convenciones del repo. Reportame los hallazgos ordenados por severidad, con archivo y línea, por qué es un problema y cómo lo arreglarías. No modifiques archivos ni publiques nada en el PR sin que te lo pida.',
+    ticketPrompt: 'El PR es para el ticket #{id}: {title}\n{url}\n\nLeelo desde el link y verificá también que el PR cumpla con lo que pide; si no podés abrirlo, avisame.',
+  },
+  launch: {
+    taskTitle: 'Comenzar #{id}: {title}',
+    reviewTitle: 'Code review del PR #{number}',
+    repo: 'Repositorio',
+    findingRepo: 'Buscando el repositorio…',
+    noRepos: 'Todavía no agregaste repositorios. Agregá uno desde el panel de sesiones y volvé a intentar.',
+    missingRepo: 'No tenés {repo} en Mjolnir. Agregalo desde el panel de sesiones y volvé a intentar.',
+    loadingPull: 'Cargando el pull request…',
+    reviewHint: 'Se abre en un worktree aparte ({branch}) con el último commit del PR, sin tocar tus sesiones.',
+    start: 'Comenzar',
+    starting: 'Preparando…',
   },
   branchPicker: {
     search: 'Buscar rama…',
@@ -242,6 +259,7 @@ export const es = {
     },
     openedBy: '{author} lo abrió {when}',
     openInProvider: 'Abrir en {provider}',
+    codeReview: 'Code review',
     tabs: {
       conversation: 'Conversación',
       files: 'Archivos',
@@ -433,6 +451,8 @@ export const es = {
     unknownProfile: 'Perfil de terminal desconocido: {id}',
     promptUnsupported: '{profile} no puede recibir el prompt inicial del agente. Usá PowerShell o una shell de WSL.',
     worktreeMissing: 'El worktree no aparece en {path}',
+    reviewDiverged: '{branch} tiene cambios propios y no se puede actualizar al último commit del PR. Guardalos, borrá esa sesión y su branch, y volvé a intentar.',
+    reviewUnavailable: 'No se encontró el último commit del PR #{number} en el remoto.',
     unsupportedRemote: 'El remoto de este repo no corresponde a ningún proveedor soportado.',
     unsupportedFeature: 'El proveedor de este repo no permite esta acción desde Mjolnir.',
     noAccount: 'Conectá una cuenta de {provider} en Ajustes → Cuentas para ver sus PRs.',

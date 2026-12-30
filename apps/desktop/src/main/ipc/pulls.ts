@@ -15,6 +15,7 @@ export function registerPullsIpc({ pulls }: Services): void {
   handle('pulls:merge', [id, pullNumber, mergeInput], (repoId, number, input) => pulls.merge(repoId, number, input))
   handle('pulls:review', [id, pullNumber, reviewInput], (repoId, number, input) => pulls.review(repoId, number, input))
   handle('pulls:create', [id, path, createPullRequest], (repoId, worktree, input) => pulls.create(repoId, worktree, input))
+  handle('pulls:openReview', [id, pullNumber], (repoId, number) => pulls.openReview(repoId, number))
   handle('pulls:diff', [id, pullNumber, ref], (repoId, number, base) => pulls.diff(repoId, number, base))
   handle('pulls:diffFile', [id, ref, ref, fileChange], (repoId, from, to, change) => pulls.diffFile(repoId, from, to, change))
 }

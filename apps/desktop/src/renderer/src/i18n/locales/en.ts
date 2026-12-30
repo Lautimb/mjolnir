@@ -60,14 +60,31 @@ export const en: Messages = {
     noAgent: 'None',
     prompt: 'Initial prompt',
     resetPrompt: 'Reset',
-    promptReview: 'Review it before creating: anyone in the organization can write the ticket description.',
+    promptReview: 'Review it before starting: anyone in the organization can write the ticket and PR descriptions.',
   },
   take: {
     title: 'Prompt for taking tickets in {repo}',
     hint: 'Used when taking a ticket from a plugin. Leave empty to use the repo’s {file} or the default prompt. Variables: {vars}',
     save: 'Save',
     defaultPrompt:
-      'Take ticket #{id}: {title}\n{url}\n\n{description}\n\nYou are on branch {branch}. Read the relevant code and propose a plan before making changes.',
+      'I need us to start working on this task: #{id} {title}\n{url}\n\nRead the ticket from the link; if you cannot open it, tell me before going on. Then propose a plan before making changes.',
+  },
+  review: {
+    defaultPrompt:
+      'Do a code review of PR #{id}: {title}\n{url}\n\n{description}\n\nYou are in a worktree with the latest commit of the PR, on branch {branch}. The changes to review are the ones in `git diff {base}...HEAD`; read the surrounding code too.\n\nLook for bugs, edge cases, security and performance problems, missing tests and departures from the repo conventions. Report your findings sorted by severity, with file and line, why it is a problem and how you would fix it. Do not modify files or post anything to the PR unless I ask you to.',
+    ticketPrompt: 'The PR is for ticket #{id}: {title}\n{url}\n\nRead it from the link and also check that the PR delivers what it asks for; if you cannot open it, tell me.',
+  },
+  launch: {
+    taskTitle: 'Start #{id}: {title}',
+    reviewTitle: 'Code review of PR #{number}',
+    repo: 'Repository',
+    findingRepo: 'Looking for the repository…',
+    noRepos: 'You have not added any repositories yet. Add one from the sessions panel and try again.',
+    missingRepo: '{repo} is not in Mjolnir. Add it from the sessions panel and try again.',
+    loadingPull: 'Loading the pull request…',
+    reviewHint: 'Opens in a separate worktree ({branch}) at the latest commit of the PR, leaving your sessions alone.',
+    start: 'Start',
+    starting: 'Getting ready…',
   },
   branchPicker: {
     search: 'Search branches…',
@@ -243,6 +260,7 @@ export const en: Messages = {
     },
     openedBy: '{author} opened it {when}',
     openInProvider: 'Open in {provider}',
+    codeReview: 'Code review',
     tabs: {
       conversation: 'Conversation',
       files: 'Files',
@@ -434,6 +452,8 @@ export const en: Messages = {
     unknownProfile: 'Unknown terminal profile: {id}',
     promptUnsupported: '{profile} cannot receive the agent\'s initial prompt. Use PowerShell or a WSL shell.',
     worktreeMissing: 'The worktree does not appear at {path}',
+    reviewDiverged: '{branch} has changes of its own and cannot be updated to the latest commit of the PR. Save them, delete that session and its branch, and try again.',
+    reviewUnavailable: 'The latest commit of PR #{number} was not found on the remote.',
     unsupportedRemote: 'This repo’s remote does not match any supported provider.',
     unsupportedFeature: "This repo's provider does not support this action from Mjolnir.",
     noAccount: 'Connect a {provider} account in Settings → Accounts to see its pull requests.',

@@ -6,12 +6,11 @@ import { BoardView } from './Board'
 import { createBoardsClient, type BoardsClient } from './client'
 import { describeError } from './errors'
 import { useT } from './i18n'
-import { defaultIteration, type Named, type Scope } from './model'
+import { HOST, defaultIteration, type Named, type Scope } from './model'
 import { useAsync } from './useAsync'
 import { usePersistent } from './usePersistent'
 
 const PROVIDER = 'azure-devops.azure-devops'
-const HOST = 'dev.azure.com'
 
 type IterationChoice = 'current' | 'all' | (string & {})
 

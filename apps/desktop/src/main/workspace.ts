@@ -11,6 +11,7 @@ import {
   hostPath,
   isInside,
   resolveLocation,
+  reviewBranch,
   sameHost,
   TAKE_PROMPT_FILE,
   toNativePath,
@@ -89,6 +90,16 @@ export class Workspace {
     if (!created) throw new AppError('worktreeMissing', { path: target })
     if (isNew) this.store.setSessionBase(sessionKey(repoId, target), base)
     return created
+  }
+
+  async openReview(repoId: string, number: number, head: string, base: string): Promise<Worktree> {
+    const branch = reviewBranch(number)
+    const existing = (await this.worktrees(repoId)).find((candidate) => candidate.branch === branch)
+    const { path } = existing ?? (await this.createWorktree(repoId, branch, head))
+    const { git } = this.open(repoId)
+    if (!(await git.syncWorktree(path, `refs/mjolnir/reviews/${number}`, head))) throw new AppError('reviewDiverged', { branch })
+    this.store.setSessionBase(sessionKey(repoId, path), base)
+    return this.worktree(repoId, path)
   }
 
   async removeWorktree(repoId: string, path: string, force: boolean): Promise<void> {

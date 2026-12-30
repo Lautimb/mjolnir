@@ -14,8 +14,10 @@ import type {
   PluginMessage,
   RepoFileEntry,
   ReplyMessage,
+  ReviewRequest,
   SessionRef,
   ShellMessage,
+  WorkspaceSession,
 } from './protocol'
 import type { ProviderCredential, ProviderImplementation } from './providers'
 import { applyTheme } from './theme'
@@ -63,7 +65,8 @@ export interface Mjolnir {
   ui: {
     notify(message: string, kind?: NotifyKind): void
     openExternal(url: string): Promise<void>
-    newSession(request: NewSessionRequest): void
+    newSession(request: NewSessionRequest): Promise<WorkspaceSession | null>
+    review(request: ReviewRequest): Promise<WorkspaceSession | null>
   }
 }
 
@@ -150,11 +153,25 @@ export interface Shell {
   post(message: PluginMessage): void
 }
 
-export function createMjolnir(port: MessagePort, shell: Shell, initial: PluginContext): Mjolnir & { updateContext(context: PluginContext): void } {
+interface ConnectedMjolnir extends Mjolnir {
+  updateContext(context: PluginContext): void
+  launched(request: number, session: WorkspaceSession | null): void
+}
+
+export function createMjolnir(port: MessagePort, shell: Shell, initial: PluginContext): ConnectedMjolnir {
   const call = createCaller(port)
   const register = serveProviders(port)
   const listeners = new Set<(context: PluginContext) => void>()
   let context = initial
+  let nextLaunch = 1
+  const launches = new Map<number, (session: WorkspaceSession | null) => void>()
+
+  const launch = (message: (request: number) => PluginMessage) =>
+    new Promise<WorkspaceSession | null>((resolve) => {
+      const request = nextLaunch++
+      launches.set(request, resolve)
+      shell.post(message(request))
+    })
 
   return {
     get context() {
@@ -163,6 +180,10 @@ export function createMjolnir(port: MessagePort, shell: Shell, initial: PluginCo
     updateContext(next) {
       context = next
       for (const listener of listeners) listener(next)
+    },
+    launched(request, session) {
+      launches.get(request)?.(session)
+      launches.delete(request)
     },
     onContextChange(listener) {
       listeners.add(listener)
@@ -198,7 +219,8 @@ export function createMjolnir(port: MessagePort, shell: Shell, initial: PluginCo
     ui: {
       notify: (message, kind = 'info') => shell.post({ type: 'mjolnir:notify', message, kind }),
       openExternal: (url) => call('ui.openExternal', url),
-      newSession: ({ repoId, branch, ticket }) => shell.post({ type: 'mjolnir:newSession', repoId, branch, ...(ticket && { ticket }) }),
+      newSession: (options) => launch((request) => ({ ...options, type: 'mjolnir:newSession', request })),
+      review: (options) => launch((request) => ({ ...options, type: 'mjolnir:review', request })),
     },
   }
 }
@@ -226,6 +248,8 @@ export function connect(): Promise<Mjolnir> {
       } else if (message.type === 'mjolnir:context' && mjolnir) {
         applyContext(message.context)
         mjolnir.updateContext(message.context)
+      } else if (message.type === 'mjolnir:launched') {
+        mjolnir?.launched(message.request, message.session)
       }
     })
   })
