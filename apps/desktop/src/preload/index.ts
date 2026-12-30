@@ -50,12 +50,14 @@ const api: MjolnirApi = {
     fetch: (id) => ipcRenderer.invoke('repos:fetch', id),
     takePrompts: (id) => ipcRenderer.invoke('repos:takePrompts', id),
     setTakePrompt: (id, template) => ipcRenderer.invoke('repos:setTakePrompt', id, template),
+    opencodeAgents: (id) => ipcRenderer.invoke('repos:opencodeAgents', id),
   },
   worktrees: {
     list: (repoId) => ipcRenderer.invoke('worktrees:list', repoId),
     create: (repoId, branch, base) => ipcRenderer.invoke('worktrees:create', repoId, branch, base),
     remove: (repoId, path, force) => ipcRenderer.invoke('worktrees:remove', repoId, path, force),
     changedFiles: (repoId, path) => ipcRenderer.invoke('worktrees:changedFiles', repoId, path),
+    createOpencodeSession: (repoId, path, agent) => ipcRenderer.invoke('worktrees:createOpencodeSession', repoId, path, agent),
   },
   accounts: {
     providers: () => ipcRenderer.invoke('accounts:providers'),

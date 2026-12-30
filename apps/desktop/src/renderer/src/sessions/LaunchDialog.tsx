@@ -12,10 +12,13 @@ import { BranchFields } from './BranchFields'
 import { launchRepos, type LaunchRequest, type LaunchStart, type LaunchTarget, type PullReviewRequest, type RepoRemotes, type TaskRequest } from './launch'
 import { defaultTakePrompt, reviewPrompt } from './model'
 import { useBranches } from './useBranches'
+import { useOpencodeAgents } from './useOpencodeAgents'
 
 interface Shared {
   agent: LaunchAgent
   onAgentChange(agent: LaunchAgent): void
+  opencodeAgent: string | null
+  onOpencodeAgentChange(agent: string | null): void
   onStart(start: LaunchStart): Promise<void>
   onBusyChange(busy: boolean): void
   onCancel(): void
@@ -196,7 +199,7 @@ interface FormProps extends Shared {
   children: ReactNode
 }
 
-function LaunchForm({ repo, target, prompt, error, prepare, children, agent: agentId, onAgentChange, onStart, onBusyChange, onCancel }: FormProps) {
+function LaunchForm({ repo, target, prompt, error, prepare, children, agent: agentId, onAgentChange, opencodeAgent, onOpencodeAgentChange, onStart, onBusyChange, onCancel }: FormProps) {
   const { t } = useI18n()
   const [edited, setEdited] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -205,7 +208,10 @@ function LaunchForm({ repo, target, prompt, error, prepare, children, agent: age
   const withAgent = prompt !== undefined
   const agent = withAgent ? AGENTS.find((candidate) => candidate.id === agentId) : undefined
   const text = edited ?? prompt ?? ''
-  const ready = target !== null && (!agent || !!text.trim())
+  const opencodeAgents = useOpencodeAgents(repo.id, agent?.id === 'opencode')
+  const startsWith = agent?.id === 'opencode' && opencodeAgent !== null && opencodeAgents?.includes(opencodeAgent) ? opencodeAgent : null
+  const loadingAgents = agent?.id === 'opencode' && opencodeAgents === null
+  const ready = target !== null && !loadingAgents && (!agent || !!text.trim())
   const shown = failure ?? error
 
   const submit = async (event: FormEvent) => {
@@ -216,7 +222,7 @@ function LaunchForm({ repo, target, prompt, error, prepare, children, agent: age
     setFailure(null)
     try {
       await prepare?.()
-      await onStart({ repo, target, ...(agent && { agentPrompt: { agent, prompt: text.trim() } }) })
+      await onStart({ repo, target, ...(agent && { agentPrompt: { agent, prompt: text.trim(), ...(startsWith && { opencodeAgent: startsWith }) } }) })
     } catch (err) {
       setFailure(err)
       setBusy(false)
@@ -231,6 +237,9 @@ function LaunchForm({ repo, target, prompt, error, prepare, children, agent: age
         <AgentPromptFields
           agent={agentId}
           onAgentChange={onAgentChange}
+          opencodeAgents={opencodeAgents}
+          opencodeAgent={startsWith}
+          onOpencodeAgentChange={onOpencodeAgentChange}
           prompt={text}
           edited={edited !== null}
           loading={prompt === null}

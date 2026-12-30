@@ -13,6 +13,7 @@ export type LaunchTarget = { kind: 'branch'; branch: string; base: string } | { 
 export interface AgentPrompt {
   agent: Agent
   prompt: string
+  opencodeAgent?: string
 }
 
 export interface LaunchStart {

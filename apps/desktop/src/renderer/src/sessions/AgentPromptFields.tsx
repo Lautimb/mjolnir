@@ -1,19 +1,22 @@
 import type { LaunchAgent } from '../../../shared/settings'
 import { useI18n } from '../i18n/I18nProvider'
 import { AGENTS } from '../terminals/model'
-import { Field, TextArea } from '../ui/fields'
+import { Field, Select, TextArea } from '../ui/fields'
 import { Segmented } from '../ui/Segmented'
 
 interface Props {
   agent: LaunchAgent
   onAgentChange(agent: LaunchAgent): void
+  opencodeAgents: string[] | null
+  opencodeAgent: string | null
+  onOpencodeAgentChange(agent: string | null): void
   prompt: string
   edited: boolean
   loading: boolean
   onPromptChange(prompt: string | null): void
 }
 
-export function AgentPromptFields({ agent, onAgentChange, prompt, edited, loading, onPromptChange }: Props) {
+export function AgentPromptFields({ agent, onAgentChange, opencodeAgents, opencodeAgent, onOpencodeAgentChange, prompt, edited, loading, onPromptChange }: Props) {
   const { t } = useI18n()
   return (
     <>
@@ -25,6 +28,18 @@ export function AgentPromptFields({ agent, onAgentChange, prompt, edited, loadin
           onChange={onAgentChange}
         />
       </Field>
+      {agent === 'opencode' && opencodeAgents?.length !== 0 && (
+        <Field label={t('newSession.opencodeAgent')}>
+          <Select value={opencodeAgent ?? ''} disabled={opencodeAgents === null} onChange={(event) => onOpencodeAgentChange(event.target.value || null)}>
+            <option value="">{opencodeAgents === null ? t('newSession.loadingAgents') : t('newSession.opencodeDefault')}</option>
+            {opencodeAgents?.map((name) => (
+              <option key={name} value={name}>
+                {name}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      )}
       {agent !== 'none' && (
         <>
           <Field

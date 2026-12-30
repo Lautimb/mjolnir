@@ -186,12 +186,14 @@ export interface MjolnirApi {
     fetch(id: string): Promise<BranchList>
     takePrompts(id: string): Promise<TakePrompts>
     setTakePrompt(id: string, template: string | null): Promise<void>
+    opencodeAgents(id: string): Promise<string[]>
   }
   worktrees: {
     list(repoId: string): Promise<Worktree[]>
     create(repoId: string, branch: string, base: string): Promise<Worktree>
     remove(repoId: string, path: string, force: boolean): Promise<void>
     changedFiles(repoId: string, path: string): Promise<number>
+    createOpencodeSession(repoId: string, path: string, agent: string): Promise<string>
   }
   accounts: {
     providers(): Promise<ProviderInfo[]>

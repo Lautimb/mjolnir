@@ -36,6 +36,7 @@ describe('agentLaunch', () => {
     const promptArgument = '"$MJOLNIR_PROMPT"'
     expect(agentLaunch(claude, { mode: 'new', promptArgument }, newId).initialInput).toBe(`claude --session-id ${newId()} "$MJOLNIR_PROMPT"\r`)
     expect(agentLaunch(opencode, { mode: 'new', promptArgument }, newId).initialInput).toBe('opencode --prompt "$MJOLNIR_PROMPT"\r')
+    expect(agentLaunch(opencode, { mode: 'new', promptArgument, session: 'ses_1' }, newId).initialInput).toBe('opencode --session ses_1 --prompt "$MJOLNIR_PROMPT"\r')
   })
 })
 

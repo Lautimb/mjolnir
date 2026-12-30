@@ -5,6 +5,7 @@ import {
   createGit,
   createDiff,
   createHostExec,
+  createOpencode,
   discoverRepos,
   findBranch,
   hostHome,
@@ -119,6 +120,16 @@ export class Workspace {
     return worktree
   }
 
+  async opencodeAgents(repoId: string): Promise<string[]> {
+    const repo = this.repo(repoId)
+    return this.opencode(repo).agents(repo.path)
+  }
+
+  async createOpencodeSession(repoId: string, path: string, agent: string): Promise<string> {
+    const worktree = await this.worktree(repoId, path)
+    return this.opencode(this.repo(repoId)).createSession(worktree.path, agent)
+  }
+
   async nativeWorktreePath(repoId: string, path: string): Promise<string> {
     const worktree = await this.worktree(repoId, path)
     return toNativePath(process.platform, this.repo(repoId).host, worktree.path)
@@ -204,6 +215,10 @@ export class Workspace {
     const repo = this.store.repos().find((r) => r.id === id)
     if (!repo) throw new AppError('unknownRepo', { id })
     return repo
+  }
+
+  private opencode({ host }: Pick<Repo, 'host'>) {
+    return createOpencode(createHostExec(host), host.kind === 'windows')
   }
 
   private git({ host }: Pick<Repo, 'host'>): Git {
